@@ -1,570 +1,226 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { mulberry32 } from '@/lib/utils';
+import { clamp, mulberry32 } from '@/lib/utils';
 import type { GameStats, HotwireConfig } from '@/types';
 
-export type HotwirePhase = 'preview' | 'input' | 'won' | 'lost';
+/** Keys the prompts are drawn from. */
+const KEY_POOL = ['W', 'A', 'S', 'D'] as const;
 
-export type NodeVisualState = 'idle' | 'previewing' | 'decoy' | 'latched' | 'wrong';
+/** How long a wrong key stays flashed. */
+const WRONG_FLASH_MS = 260;
 
-export interface HotwireNode {
-  readonly index: number;
-  readonly row: number;
-  readonly col: number;
-  readonly label: string;
-}
+/** How long the settled game stays up before the result is reported. */
+const FINISH_DELAY_MS = 500;
 
-export interface UseHotwireOptions {
+export type HotwirePhase = 'running' | 'won' | 'lost';
 
-  onFinish: (stats: GameStats, success: boolean) => void;
-}
-
-export interface UseHotwireResult {
-  readonly rows: number;
-  readonly columns: number;
-  readonly nodes: readonly HotwireNode[];
-  readonly sequence: readonly number[];
-  readonly sequenceLength: number;
-  readonly nodeStates: readonly NodeVisualState[];
-  readonly phase: HotwirePhase;
-  readonly latched: number;
-  readonly mistakes: number;
-  readonly lives: number;
-  readonly timeLeftMs: number;
-  readonly timeLimitMs: number;
-  readonly timeFraction: number;
-  readonly previewProgress: number;
-  readonly revealCount: number;
-  readonly flowT: number;
-  readonly wrongIndex: number | null;
-  readonly sparkKey: number;
-  readonly progress: number;
-  readonly acceptsInput: boolean;
-  press: (index: number) => void;
-}
-
-const LABEL_POOL = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ0';
-
-const INTRO_MS = 420;
-const TAIL_MS = 360;
-const BASE_STEP_MS = 520;
-const WRONG_FLASH_MS = 380;
-const WIN_HOLD_MS = 760;
-const LOSE_HOLD_MS = 900;
-
-const MAX_FRAME_MS = 100;
-
-const NO_DECOYS: readonly number[] = [];
-
-function clampInt(value: number | undefined, lo: number, hi: number, fallback: number): number {
-  const n = Math.floor(Number(value));
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(hi, Math.max(lo, n));
-}
-
-function clampNum(value: number | undefined, lo: number, hi: number, fallback: number): number {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(hi, Math.max(lo, n));
-}
-
-function clamp01(n: number): number {
-  return n < 0 ? 0 : n > 1 ? 1 : n;
-}
-
-function pick(rand: () => number, length: number): number {
-  return Math.min(length - 1, Math.floor(rand() * length));
-}
-
-interface DecoyFlash {
-  readonly index: number;
-  readonly at: number;
-  readonly durationMs: number;
-}
-
-interface HotwirePlan {
-  readonly rows: number;
-  readonly columns: number;
-  readonly total: number;
-  readonly nodes: readonly HotwireNode[];
-  readonly sequence: readonly number[];
-  readonly labelIndex: ReadonlyMap<string, number>;
-  readonly decoyFlashes: readonly DecoyFlash[];
-  readonly timeLimitMs: number;
-
-  readonly lives: number;
-
-  readonly reportCap: number;
-  readonly introMs: number;
-  readonly stepMs: number;
-  readonly previewMs: number;
-}
-
-function buildNodes(rows: number, columns: number): HotwireNode[] {
-  const nodes: HotwireNode[] = [];
-  for (let row = 0; row < rows; row += 1) {
-    for (let col = 0; col < columns; col += 1) {
-      const index = row * columns + col;
-      nodes.push({ index, row, col, label: LABEL_POOL.charAt(index % LABEL_POOL.length) });
-    }
-  }
-  return nodes;
-}
-
-function neighboursOf(index: number, rows: number, columns: number): number[] {
-  const row = Math.floor(index / columns);
-  const col = index % columns;
-  const out: number[] = [];
-  if (row > 0) out.push(index - columns);
-  if (row < rows - 1) out.push(index + columns);
-  if (col > 0) out.push(index - 1);
-  if (col < columns - 1) out.push(index + 1);
-  return out;
-}
-
-function buildSequence(
-  rand: () => number,
-  rows: number,
-  columns: number,
-  wanted: number,
-): number[] {
-  const total = rows * columns;
-  const target = Math.min(Math.max(wanted, 1), total);
-  const visited = new Set<number>();
-  const sequence: number[] = [];
-
-  let current = pick(rand, total);
-  sequence.push(current);
-  visited.add(current);
-
-  while (sequence.length < target) {
-    const open = neighboursOf(current, rows, columns).filter((n) => !visited.has(n));
-    let next: number;
-    if (open.length > 0) {
-      next = open[pick(rand, open.length)];
-    } else {
-      const free: number[] = [];
-      for (let i = 0; i < total; i += 1) if (!visited.has(i)) free.push(i);
-      if (free.length === 0) break;
-      next = free[pick(rand, free.length)];
-    }
-    sequence.push(next);
-    visited.add(next);
-    current = next;
-  }
-
-  return sequence;
-}
-
-function buildDecoyFlashes(
-  rand: () => number,
-  total: number,
-  taken: ReadonlySet<number>,
-  wanted: number,
-  windowMs: number,
-): DecoyFlash[] {
-  const pool: number[] = [];
-  for (let i = 0; i < total; i += 1) if (!taken.has(i)) pool.push(i);
-
-  const count = Math.min(Math.max(wanted, 0), pool.length);
-  const flashes: DecoyFlash[] = [];
-
-  for (let i = 0; i < count; i += 1) {
-    const slot = pick(rand, pool.length);
-    const index = pool[slot];
-    pool.splice(slot, 1);
-
-    const durationMs = 220 + rand() * 200;
-    const at = INTRO_MS * 0.5 + rand() * Math.max(1, windowMs - INTRO_MS * 0.5 - durationMs);
-    flashes.push({ index, at, durationMs });
-  }
-
-  return flashes;
-}
-
-function buildPlan(raw: HotwireConfig): HotwirePlan {
-
-  const config: Partial<HotwireConfig> = raw ?? {};
-
-  const rows = clampInt(config.rows, 3, 6, 4);
-  const columns = clampInt(config.columns, 3, 6, 4);
-  const total = rows * columns;
-  const seed = clampInt(config.seed, 0, 0xffffffff, 1);
-  const rand = mulberry32(seed);
-
-  const sequence = buildSequence(rand, rows, columns, clampInt(config.sequenceLength, 2, total, 5));
-  const taken = new Set<number>(sequence);
-
-  const flowSpeed = clampNum(config.flowSpeed, 0.35, 3, 1);
-  const stepMs = BASE_STEP_MS / flowSpeed;
-  const previewMs = INTRO_MS + Math.max(0, sequence.length - 1) * stepMs + TAIL_MS;
-
-  const decoyFlashes = buildDecoyFlashes(
-    rand,
-    total,
-    taken,
-    clampInt(config.decoys, 0, Math.max(0, total - sequence.length), 0),
-    previewMs,
-  );
-
-  const nodes = buildNodes(rows, columns);
-  const labelIndex = new Map<string, number>();
-  for (const node of nodes) labelIndex.set(node.label, node.index);
-
-  const reportCap = clampInt(config.mistakesAllowed, 0, 99, 3);
-
-  return {
-    rows,
-    columns,
-    total,
-    nodes,
-    sequence,
-    labelIndex,
-    decoyFlashes,
-    timeLimitMs: clampInt(config.timeLimitMs, 2000, 600000, 20000),
-    lives: Math.max(1, reportCap),
-    reportCap,
-    introMs: INTRO_MS,
-    stepMs,
-    previewMs,
-  };
-}
-
-interface GameRuntime {
-  phase: HotwirePhase;
-
-  startedAt: number;
-  phaseAt: number;
-  revealCount: number;
-  flowT: number;
-  previewProgress: number;
-  activeDecoys: readonly number[];
-  latched: number;
-  latchedSet: Set<number>;
+export interface HotwireState {
+  keys: readonly string[];
+  /** Cursor position across the row, 0..1. */
+  cursor: number;
+  /** Index the cursor is currently over. */
+  current: number;
+  /** How many keys have been hit — tiles resolve left to right. */
+  hits: number;
+  wrong: boolean;
   mistakes: number;
+  mistakesAllowed: number;
   timeLeftMs: number;
-  wrongIndex: number | null;
-  wrongUntil: number;
-  sparkKey: number;
-  done: boolean;
-  won: boolean;
-  durationMs: number;
-  reportAt: number;
-  reported: boolean;
+  timeFraction: number;
+  phase: HotwirePhase;
 }
 
-function createRuntime(plan: HotwirePlan, now: number): GameRuntime {
-  return {
-    phase: 'preview',
-    startedAt: now,
-    phaseAt: now,
-    revealCount: 0,
-    flowT: 0,
-    previewProgress: 0,
-    activeDecoys: NO_DECOYS,
-    latched: 0,
-    latchedSet: new Set<number>(),
+interface Plan {
+  keys: readonly string[];
+  sweepMs: number;
+  mistakesAllowed: number;
+}
+
+interface Sim {
+  phase: HotwirePhase;
+  elapsedMs: number;
+  hits: number;
+  mistakes: number;
+  wrongUntilMs: number;
+}
+
+const int = (value: number, min: number, max: number, fallback: number): number =>
+  Math.round(clamp(Number.isFinite(value) ? value : fallback, min, max));
+
+export function useHotwire(
+  config: HotwireConfig,
+  onFinish: (stats: GameStats, success: boolean) => void,
+): HotwireState & { press: (key: string) => void } {
+  const plan = useMemo<Plan>(() => {
+    const seed = Math.abs(Math.floor(Number.isFinite(config.seed) ? config.seed : 1)) >>> 0;
+    const rnd = mulberry32(seed);
+    const steps = int(config.steps, 2, 10, 5);
+
+    return {
+      keys: Array.from(
+        { length: steps },
+        () => KEY_POOL[Math.min(KEY_POOL.length - 1, Math.floor(rnd() * KEY_POOL.length))],
+      ),
+      // The sweep is the clock: the cursor takes the whole limit to cross.
+      sweepMs: int(config.timeLimitMs, 1000, 600000, 4500),
+      mistakesAllowed: int(config.mistakesAllowed, 1, 20, 3),
+    };
+  }, [config.steps, config.seed, config.timeLimitMs, config.mistakesAllowed]);
+
+  const steps = plan.keys.length;
+
+  const simRef = useRef<Sim | null>(null);
+  const [state, setState] = useState<HotwireState>(() => ({
+    keys: plan.keys,
+    cursor: 0,
+    current: 0,
+    hits: 0,
+    wrong: false,
     mistakes: 0,
-    timeLeftMs: plan.timeLimitMs,
-    wrongIndex: null,
-    wrongUntil: 0,
-    sparkKey: 0,
-    done: false,
-    won: false,
-    durationMs: 0,
-    reportAt: 0,
-    reported: false,
-  };
-}
+    mistakesAllowed: plan.mistakesAllowed,
+    timeLeftMs: plan.sweepMs,
+    timeFraction: 1,
+    phase: 'running',
+  }));
 
-function endRun(game: GameRuntime, won: boolean, now: number): void {
-  if (game.done) return;
-  game.done = true;
-  game.won = won;
-  game.phase = won ? 'won' : 'lost';
-  game.durationMs = Math.max(0, Math.round(now - game.startedAt));
-  game.reportAt = now + (won ? WIN_HOLD_MS : LOSE_HOLD_MS);
-}
+  const onFinishRef = useRef(onFinish);
+  onFinishRef.current = onFinish;
 
-function advance(game: GameRuntime, plan: HotwirePlan, now: number, dt: number): void {
-  if (game.wrongIndex !== null && now >= game.wrongUntil) game.wrongIndex = null;
-
-  if (game.phase === 'preview') {
-    const elapsed = now - game.phaseAt;
-    const afterIntro = elapsed - plan.introMs;
-
-    if (afterIntro < 0) {
-      game.revealCount = 0;
-      game.flowT = 0;
-    } else {
-      const raw = afterIntro / plan.stepMs;
-      const reveal = 1 + Math.floor(raw);
-      game.revealCount = Math.min(plan.sequence.length, reveal);
-      game.flowT = reveal >= plan.sequence.length ? 1 : raw - Math.floor(raw);
-    }
-
-    game.previewProgress = clamp01(elapsed / plan.previewMs);
-
-    let active: number[] | null = null;
-    for (const flash of plan.decoyFlashes) {
-      if (elapsed >= flash.at && elapsed < flash.at + flash.durationMs) {
-        if (active === null) active = [];
-        active.push(flash.index);
-      }
-    }
-    game.activeDecoys = active ?? NO_DECOYS;
-
-    if (elapsed >= plan.previewMs) {
-      game.phase = 'input';
-      game.phaseAt = now;
-
-      game.startedAt = now;
-      game.revealCount = 0;
-      game.flowT = 0;
-      game.previewProgress = 1;
-      game.activeDecoys = NO_DECOYS;
-      game.timeLeftMs = plan.timeLimitMs;
-    }
-    return;
-  }
-
-  if (game.phase === 'input') {
-    game.timeLeftMs -= dt;
-    if (game.timeLeftMs <= 0) {
-      game.timeLeftMs = 0;
-      endRun(game, false, now);
-    }
-  }
-}
-
-interface Snapshot {
-  phase: HotwirePhase;
-  revealCount: number;
-  flowT: number;
-  previewProgress: number;
-  activeDecoys: readonly number[];
-  latched: number;
-  mistakes: number;
-  timeLeftMs: number;
-  wrongIndex: number | null;
-  sparkKey: number;
-}
-
-function snapshotOf(game: GameRuntime): Snapshot {
-  return {
-    phase: game.phase,
-    revealCount: game.revealCount,
-
-    flowT: Math.round(game.flowT * 1000) / 1000,
-    previewProgress: Math.round(game.previewProgress * 200) / 200,
-    activeDecoys: game.activeDecoys,
-    latched: game.latched,
-    mistakes: game.mistakes,
-    timeLeftMs: Math.max(0, Math.round(game.timeLeftMs / 50) * 50),
-    wrongIndex: game.wrongIndex,
-    sparkKey: game.sparkKey,
-  };
-}
-
-function sameIndices(a: readonly number[], b: readonly number[]): boolean {
-  if (a === b) return true;
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
-  return true;
-}
-
-function snapshotsEqual(a: Snapshot, b: Snapshot): boolean {
-  return (
-    a.phase === b.phase &&
-    a.revealCount === b.revealCount &&
-    a.flowT === b.flowT &&
-    a.previewProgress === b.previewProgress &&
-    a.latched === b.latched &&
-    a.mistakes === b.mistakes &&
-    a.timeLeftMs === b.timeLeftMs &&
-    a.wrongIndex === b.wrongIndex &&
-    a.sparkKey === b.sparkKey &&
-    sameIndices(a.activeDecoys, b.activeDecoys)
-  );
-}
-
-export function useHotwire(config: HotwireConfig, options: UseHotwireOptions): UseHotwireResult {
-  const plan = useMemo(
-    () => buildPlan(config),
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      config?.seed,
-      config?.rows,
-      config?.columns,
-      config?.sequenceLength,
-      config?.decoys,
-      config?.flowSpeed,
-      config?.timeLimitMs,
-      config?.mistakesAllowed,
-    ],
+  const publish = useCallback(
+    (sim: Sim) => {
+      const cursor = clamp(sim.elapsedMs / plan.sweepMs, 0, 1);
+      const left = Math.max(0, plan.sweepMs - sim.elapsedMs);
+      setState({
+        keys: plan.keys,
+        cursor,
+        current: Math.min(steps - 1, Math.floor(cursor * steps)),
+        hits: sim.hits,
+        wrong: sim.elapsedMs < sim.wrongUntilMs,
+        mistakes: sim.mistakes,
+        mistakesAllowed: plan.mistakesAllowed,
+        timeLeftMs: left,
+        timeFraction: left / plan.sweepMs,
+        phase: sim.phase,
+      });
+    },
+    [plan, steps],
   );
 
-  const gameRef = useRef<GameRuntime | null>(null);
-  const mountedRef = useRef(false);
-  const onFinishRef = useRef(options.onFinish);
-  onFinishRef.current = options.onFinish;
-
-  const [snapshot, setSnapshot] = useState<Snapshot>(() => snapshotOf(createRuntime(plan, 0)));
-
-  const publish = useCallback((game: GameRuntime) => {
-    if (!mountedRef.current) return;
-    setSnapshot((prev) => {
-      const next = snapshotOf(game);
-      return snapshotsEqual(prev, next) ? prev : next;
-    });
-  }, []);
+  const pressRef = useRef<(key: string) => void>(() => undefined);
 
   useEffect(() => {
-    mountedRef.current = true;
+    const sim: Sim = {
+      phase: 'running',
+      elapsedMs: 0,
+      hits: 0,
+      mistakes: 0,
+      wrongUntilMs: 0,
+    };
+    simRef.current = sim;
+    publish(sim);
 
-    const start = performance.now();
-    const game = createRuntime(plan, start);
-    gameRef.current = game;
-    publish(game);
-
-    let last = start;
+    const startedAt = performance.now();
+    let last = startedAt;
     let raf = 0;
+    let finishTimer = 0;
+    let reported = false;
 
-    const tick = (now: number): void => {
-      const dt = Math.min(Math.max(now - last, 0), MAX_FRAME_MS);
+    const report = (): void => {
+      if (reported) return;
+      reported = true;
+      const stats: GameStats = {
+        durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+        mistakes: Math.min(sim.mistakes, plan.mistakesAllowed),
+        progress: clamp(sim.hits / steps, 0, 1),
+      };
+      const success = sim.phase === 'won';
+      finishTimer = window.setTimeout(() => onFinishRef.current(stats, success), FINISH_DELAY_MS);
+    };
+
+    const loop = (now: number): void => {
+      const dt = Math.min(now - last, 100);
       last = now;
 
-      advance(game, plan, now, dt);
-      publish(game);
+      const before = Math.min(steps - 1, Math.floor((sim.elapsedMs / plan.sweepMs) * steps));
+      sim.elapsedMs += dt;
+      const cursor = sim.elapsedMs / plan.sweepMs;
 
-      if (game.done && now >= game.reportAt) {
-        if (!game.reported) {
-          game.reported = true;
-
-          if (mountedRef.current) {
-            onFinishRef.current(
-              {
-                durationMs: game.durationMs,
-                mistakes: Math.min(game.mistakes, plan.reportCap),
-                progress: clamp01(game.latched / Math.max(1, plan.sequence.length)),
-              },
-              game.won,
-            );
-          }
+      if (cursor >= 1) {
+        sim.elapsedMs = plan.sweepMs;
+        // The sweep is over: every key had to land for this to be a win.
+        if (sim.hits >= steps) {
+          sim.phase = 'won';
+        } else {
+          // The last key ran out of track. Only this branch can catch it, since
+          // `after` below is clamped to the final index and never advances past it.
+          sim.mistakes += 1;
+          sim.phase = 'lost';
         }
-        return;
-      }
-
-      raf = requestAnimationFrame(tick);
-    };
-
-    raf = requestAnimationFrame(tick);
-
-    return () => {
-      mountedRef.current = false;
-      cancelAnimationFrame(raf);
-    };
-  }, [plan, publish]);
-
-  const press = useCallback(
-    (index: number) => {
-      const game = gameRef.current;
-      if (!game || game.done || game.phase !== 'input') return;
-      if (!Number.isInteger(index) || index < 0 || index >= plan.total) return;
-
-      if (game.latchedSet.has(index)) return;
-
-      const now = performance.now();
-
-      if (index === plan.sequence[game.latched]) {
-        game.latchedSet.add(index);
-        game.latched += 1;
-        game.wrongIndex = null;
-        if (game.latched >= plan.sequence.length) endRun(game, true, now);
       } else {
-        game.mistakes += 1;
-        game.wrongIndex = index;
-        game.wrongUntil = now + WRONG_FLASH_MS;
-        game.sparkKey += 1;
-        if (game.mistakes >= plan.lives) endRun(game, false, now);
+        const after = Math.min(steps - 1, Math.floor(cursor * steps));
+        // The cursor left a key that was never hit.
+        if (after > before && sim.hits <= before) {
+          sim.mistakes += 1;
+          sim.phase = 'lost';
+        }
       }
 
-      publish(game);
-    },
-    [plan, publish],
-  );
+      publish(sim);
 
-  useEffect(() => {
-    const held = new Set<string>();
+      if (sim.phase === 'running') raf = requestAnimationFrame(loop);
+      else report();
+    };
+
+    raf = requestAnimationFrame(loop);
+
+    pressRef.current = (key: string): void => {
+      if (sim.phase !== 'running') return;
+
+      const cursor = clamp(sim.elapsedMs / plan.sweepMs, 0, 1);
+      const index = Math.min(steps - 1, Math.floor(cursor * steps));
+
+      // Already cleared this one — ignore extra taps rather than punish them.
+      if (sim.hits > index) return;
+
+      if (key === plan.keys[index]) {
+        sim.hits += 1;
+        if (sim.hits >= steps) {
+          sim.phase = 'won';
+          publish(sim);
+          report();
+          return;
+        }
+      } else {
+        sim.mistakes += 1;
+        sim.wrongUntilMs = sim.elapsedMs + WRONG_FLASH_MS;
+        if (sim.mistakes >= plan.mistakesAllowed) {
+          sim.phase = 'lost';
+          publish(sim);
+          report();
+          return;
+        }
+      }
+
+      publish(sim);
+    };
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
-      if (event.key.length !== 1) return;
-
       const key = event.key.toUpperCase();
-      if (held.has(key)) return;
-      held.add(key);
-
-      const index = plan.labelIndex.get(key);
-      if (index === undefined) return;
-
+      if (!KEY_POOL.includes(key as (typeof KEY_POOL)[number])) return;
       event.preventDefault();
-      press(index);
+      pressRef.current(key);
     };
-
-    const onKeyUp = (event: KeyboardEvent): void => {
-      if (event.key.length === 1) held.delete(event.key.toUpperCase());
-    };
-
-    const onBlur = (): void => held.clear();
 
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', onBlur);
 
     return () => {
+      cancelAnimationFrame(raf);
+      if (finishTimer) clearTimeout(finishTimer);
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
     };
-  }, [plan, press]);
+  }, [plan, steps, publish]);
 
-  const nodeStates = useMemo<NodeVisualState[]>(() => {
-    const states: NodeVisualState[] = new Array<NodeVisualState>(plan.total).fill('idle');
+  const press = useCallback((key: string) => pressRef.current(key), []);
 
-    if (snapshot.phase === 'preview') {
-      for (const index of snapshot.activeDecoys) states[index] = 'decoy';
-      for (let i = 0; i < snapshot.revealCount; i += 1) states[plan.sequence[i]] = 'previewing';
-    } else {
-      for (let i = 0; i < snapshot.latched; i += 1) states[plan.sequence[i]] = 'latched';
-    }
-
-    if (snapshot.wrongIndex !== null) states[snapshot.wrongIndex] = 'wrong';
-
-    return states;
-  }, [plan, snapshot.phase, snapshot.revealCount, snapshot.latched, snapshot.wrongIndex, snapshot.activeDecoys]);
-
-  return {
-    rows: plan.rows,
-    columns: plan.columns,
-    nodes: plan.nodes,
-    sequence: plan.sequence,
-    sequenceLength: plan.sequence.length,
-    nodeStates,
-    phase: snapshot.phase,
-    latched: snapshot.latched,
-    mistakes: snapshot.mistakes,
-    lives: plan.lives,
-    timeLeftMs: snapshot.timeLeftMs,
-    timeLimitMs: plan.timeLimitMs,
-    timeFraction: clamp01(snapshot.timeLeftMs / plan.timeLimitMs),
-    previewProgress: snapshot.previewProgress,
-    revealCount: snapshot.revealCount,
-    flowT: snapshot.flowT,
-    wrongIndex: snapshot.wrongIndex,
-    sparkKey: snapshot.sparkKey,
-    progress: clamp01(snapshot.latched / Math.max(1, plan.sequence.length)),
-    acceptsInput: snapshot.phase === 'input',
-    press,
-  };
+  return { ...state, press };
 }
