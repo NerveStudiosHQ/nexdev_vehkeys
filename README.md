@@ -27,15 +27,19 @@ own. Detected automatically. A missing optional resource degrades gracefully ins
 
 2. Add the items to your inventory. Defaults:
 
-   | Item | Used by |
-   |---|---|
-   | `lockpick` | lockpicking |
-   | `advancedlockpick` | lockpicking, breaks far less often |
-   | `screwdriverset` | hotwiring |
-   | `electronickit` | hotwiring, breaks far less often |
+   | Item | Used by | Required? |
+   |---|---|---|
+   | `lockpick` | lockpicking | yes |
+   | `advancedlockpick` | lockpicking, breaks far less often | yes |
+   | `screwdriverset` | hotwiring | no — see below |
+   | `electronickit` | hotwiring, breaks far less often | no — see below |
+
+   Hotwiring ships with `Config.Hotwire.requireItem = false`, so no tool is
+   needed and the items above are ignored entirely — nothing is checked,
+   consumed, or broken. Set it to `true` to require one.
 
    Rename them under `Config.Lockpick.items` / `Config.Hotwire.items`, or set
-   `requireItem = false` to skip items entirely.
+   `requireItem = false` on either to skip items entirely.
 
 3. Start it **after** `ox_lib`:
 

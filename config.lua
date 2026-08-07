@@ -116,7 +116,11 @@ Config = {
     -- ── Hotwiring ────────────────────────────────────────────────────────────
     Hotwire = {
         enabled       = true,
-        requireItem   = true,
+
+        -- No tool needed to hotwire. While false the items below are ignored
+        -- entirely: nothing is checked, consumed, or broken, and no difficulty
+        -- bonus applies. Flip to true to require one.
+        requireItem   = false,
         itemSelection = 'worst',
 
         items = {
