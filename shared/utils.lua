@@ -270,10 +270,11 @@ function Utils.applyDifficultyBonus(kind, preset, bonus)
         preset.timeLimitMs = mathFloor(Utils.clamp((preset.timeLimitMs or 25000) + amount * 1500, 8000, 60000))
         preset.mistakesAllowed = mathFloor(Utils.clamp((preset.mistakesAllowed or 3) + mathFloor(amount / 2), 0, 10))
     elseif kind == 'hotwire' then
-        preset.flowSpeed = Utils.clamp((preset.flowSpeed or 1.0) - amount * 0.08, 0.5, 2.5)
-        preset.timeLimitMs = mathFloor(Utils.clamp((preset.timeLimitMs or 26000) + amount * 1500, 8000, 60000))
+        preset.steps = mathFloor(Utils.clamp((preset.steps or 5) - mathFloor(amount / 2), 2, 10))
+
+        -- A better tool widens the per-key window by slowing the sweep down.
+        preset.timeLimitMs = mathFloor(Utils.clamp((preset.timeLimitMs or 4500) + amount * 250, 2000, 15000))
         preset.mistakesAllowed = mathFloor(Utils.clamp((preset.mistakesAllowed or 3) + mathFloor(amount / 2), 0, 10))
-        preset.decoys = mathFloor(Utils.clamp((preset.decoys or 2) - mathFloor(amount / 2), 0, 8))
     end
 
     return preset

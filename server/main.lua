@@ -524,8 +524,8 @@ local function alertPolice(src, kind, plate, model, coords)
 end
 
 local FALLBACK_PRESETS = {
-    lockpick = { pins = 5, timeLimitMs = 25000, mistakesAllowed = 3, sweetSpotDeg = 18.0, rotationSpeed = 1.05, jitter = false },
-    hotwire = { rows = 4, columns = 4, sequenceLength = 4, timeLimitMs = 26000, mistakesAllowed = 3, flowSpeed = 1.0, decoys = 2 },
+    lockpick = { pins = 5, timeLimitMs = 25000, mistakesAllowed = 3, sweetSpotDeg = 18.0, rotationSpeed = 1.05 },
+    hotwire = { steps = 5, timeLimitMs = 4500, mistakesAllowed = 3 },
 }
 
 local function plausibleMinPlayMs(kind, game)
@@ -534,10 +534,7 @@ local function plausibleMinPlayMs(kind, game)
         return math.floor((tonumber(game.pins) or 4) * 500)
     end
 
-    local length = tonumber(game.sequenceLength) or 2
-    local flow = math.max(0.5, tonumber(game.flowSpeed) or 1.0)
-
-    return math.floor((length + 1) * 450 / flow) + math.floor(length * 250)
+    return math.floor((tonumber(game.steps) or 2) * 250)
 end
 
 local function buildGameConfig(kind, class, model, item)
@@ -579,25 +576,16 @@ local function buildGameConfig(kind, class, model, item)
             sweetSpotDeg = clampNum(preset.sweetSpotDeg, 6.0, 26.0, 18.0),
             rotationSpeed = clampNum(preset.rotationSpeed, 0.6, 2.2, 1.05),
             seed = seed,
-            jitter = preset.jitter == true,
         }
     else
-        local rows = clampInt(preset.rows, 3, 6, 4)
-        local columns = clampInt(preset.columns, 3, 6, 4)
-        local cells = rows * columns
-
-        local sequenceLength = clampInt(preset.sequenceLength, 2, math.min(12, cells), 4)
-        local decoys = clampInt(preset.decoys, 0, math.max(0, cells - sequenceLength), 2)
-
         game = {
-            rows = rows,
-            columns = columns,
-            sequenceLength = sequenceLength,
-            timeLimitMs = clampInt(preset.timeLimitMs, 5000, 120000, 26000),
+            steps = clampInt(preset.steps, 2, 10, 5),
+
+            -- Sweep duration, not a countdown: the floor is far lower than the
+            -- lockpick's because the whole run is only a few seconds.
+            timeLimitMs = clampInt(preset.timeLimitMs, 2000, 30000, 4500),
             mistakesAllowed = clampInt(preset.mistakesAllowed, 0, 10, 3),
-            flowSpeed = clampNum(preset.flowSpeed, 0.5, 2.5, 1.0),
             seed = seed,
-            decoys = decoys,
         }
     end
 

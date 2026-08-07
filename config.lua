@@ -82,12 +82,12 @@ Config = {
             [20] = 'medium',  [21] = 'extreme', [22] = 'hard',
         },
 
-        -- pins 4-8 | sweetSpotDeg 6-26 (smaller = harder) | rotationSpeed 0.6-2.2 | jitter flips direction
+        -- pins 4-8 | sweetSpotDeg 6-26 (smaller = harder) | rotationSpeed 0.6-2.2 (faster needle)
         presets = {
-            easy    = { pins = 4, timeLimitMs = 30000, mistakesAllowed = 4, sweetSpotDeg = 24.0, rotationSpeed = 0.75, jitter = false },
-            medium  = { pins = 5, timeLimitMs = 25000, mistakesAllowed = 3, sweetSpotDeg = 18.0, rotationSpeed = 1.05, jitter = false },
-            hard    = { pins = 6, timeLimitMs = 20000, mistakesAllowed = 2, sweetSpotDeg = 12.0, rotationSpeed = 1.45, jitter = true  },
-            extreme = { pins = 8, timeLimitMs = 18000, mistakesAllowed = 1, sweetSpotDeg =  8.0, rotationSpeed = 1.90, jitter = true  },
+            easy    = { pins = 4, timeLimitMs = 30000, mistakesAllowed = 4, sweetSpotDeg = 24.0, rotationSpeed = 0.75 },
+            medium  = { pins = 5, timeLimitMs = 25000, mistakesAllowed = 3, sweetSpotDeg = 18.0, rotationSpeed = 1.05 },
+            hard    = { pins = 6, timeLimitMs = 20000, mistakesAllowed = 2, sweetSpotDeg = 12.0, rotationSpeed = 1.45 },
+            extreme = { pins = 8, timeLimitMs = 18000, mistakesAllowed = 1, sweetSpotDeg =  8.0, rotationSpeed = 1.90 },
         },
 
         cooldownMs     = 5000,    -- after a success
@@ -149,12 +149,14 @@ Config = {
             [20] = 'hard',    [21] = 'extreme', [22] = 'extreme',
         },
 
-        -- rows/columns 3-6 | sequenceLength <= rows*columns | flowSpeed 0.5-2.0 | decoys = distractor nodes
+        -- A cursor sweeps across the keys; each must be pressed as it passes under.
+        -- steps 2-10 = how many keys | timeLimitMs = how long the full sweep takes,
+        -- so timeLimitMs / steps is the window you get per key (600-1200ms is sane).
         presets = {
-            easy    = { rows = 3, columns = 3, sequenceLength = 3, timeLimitMs = 30000, mistakesAllowed = 4, flowSpeed = 0.70, decoys = 1 },
-            medium  = { rows = 4, columns = 4, sequenceLength = 4, timeLimitMs = 26000, mistakesAllowed = 3, flowSpeed = 1.00, decoys = 2 },
-            hard    = { rows = 5, columns = 5, sequenceLength = 6, timeLimitMs = 22000, mistakesAllowed = 2, flowSpeed = 1.35, decoys = 4 },
-            extreme = { rows = 6, columns = 6, sequenceLength = 8, timeLimitMs = 20000, mistakesAllowed = 1, flowSpeed = 1.75, decoys = 6 },
+            easy    = { steps = 3, timeLimitMs = 3600, mistakesAllowed = 4 },
+            medium  = { steps = 5, timeLimitMs = 4500, mistakesAllowed = 3 },
+            hard    = { steps = 6, timeLimitMs = 4200, mistakesAllowed = 2 },
+            extreme = { steps = 8, timeLimitMs = 4800, mistakesAllowed = 1 },
         },
 
         cooldownMs            = 5000,
