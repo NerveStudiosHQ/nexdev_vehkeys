@@ -1,422 +1,276 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameStats, LockpickConfig } from '@/types';
-import { clamp, isWithinArc, mulberry32, normalizeDeg } from '@/lib/utils';
+import { clamp, mulberry32, normalizeDeg } from '@/lib/utils';
 
-const BASE_DEG_PER_SEC = 58;
+/** Keys a pin can ask for. */
+const KEY_POOL = ['W', 'A', 'S', 'D'] as const;
 
-const ARC_SHRINK_TOTAL = 0.28;
-const SPEED_GAIN_TOTAL = 0.35;
+/** Needle speed at rotationSpeed = 1. */
+const DEG_PER_SEC = 90;
 
-const MIN_ARC_DEG = 4;
-const MIN_ARC_FRACTION = 0.6;
+/** Where the needle is parked at the start of every pin. */
+const START_DEG = 0;
 
-const LOCKOUT_MS = 420;
+/** Keeps the arc off the needle's starting position so there is always travel. */
+const ARC_MIN_DEG = 55;
+const ARC_MAX_DEG = 305;
 
-const INPUT_COOLDOWN_MS = 90;
+/**
+ * Late presses still land for this long after the needle leaves the arc, and
+ * the pin is only blown once the needle clears it. Expressed in milliseconds
+ * rather than degrees so the allowance feels identical at every speed.
+ */
+const GRACE_MS = 140;
 
-const FLIP_MIN_TRAVEL_DEG = 150;
-const FLIP_MAX_TRAVEL_DEG = 330;
+/** How long a wrong press stays flashed. */
+const WRONG_FLASH_MS = 260;
 
-const LEAD_MIN_DEG = 40;
-const LEAD_MAX_DEG = 200;
-
-const LEAD_MAX_JITTER_DEG = 150;
-
+/** How long the settled dial stays up before the result is reported. */
 const FINISH_DELAY_MS = 500;
 
-const MAX_FRAME_DT_MS = 100;
-
 export type LockpickStatus = 'running' | 'won' | 'lost';
-export type LockpickFeedback = 'none' | 'hit' | 'miss';
-export type SpinDirection = 1 | -1;
 
-export interface LockpickSnapshot {
+export interface LockpickState {
   status: LockpickStatus;
-
   pointerDeg: number;
-
-  sweetCenterDeg: number;
-
-  sweetWidthDeg: number;
-  direction: SpinDirection;
+  arcCenterDeg: number;
+  arcWidthDeg: number;
+  /** Late-press allowance trailing the arc, in degrees at the current speed. */
+  graceDeg: number;
+  /** True while the pointer is inside the arc or its grace tail — press now. */
+  armed: boolean;
+  /** The key this pin wants. Changes every time a pin is set. */
+  letter: string;
+  wrong: boolean;
   pins: number;
   pinsSet: number;
   mistakes: number;
-
   mistakesAllowed: number;
-
-  lives: number;
   timeLeftMs: number;
-  timeLimitMs: number;
-
   timeFraction: number;
-  lockedOut: boolean;
-  feedback: LockpickFeedback;
-
-  feedbackSeq: number;
 }
 
-export interface LockpickApi extends LockpickSnapshot {
-
-  attempt: () => void;
-}
-
-export type LockpickFinishHandler = (stats: GameStats, success: boolean) => void;
-
-interface SafeConfig {
+interface Config {
   pins: number;
   timeLimitMs: number;
-
   mistakesAllowed: number;
-
-  lives: number;
-  sweetSpotDeg: number;
-  rotationSpeed: number;
+  arcWidthDeg: number;
+  degPerSec: number;
+  graceDeg: number;
   seed: number;
-  jitter: boolean;
 }
 
-interface Simulation {
+interface Sim {
   rnd: () => number;
   status: LockpickStatus;
-  pointerDeg: number;
-  direction: SpinDirection;
-  sweetCenterDeg: number;
-  sweetWidthDeg: number;
+  /** Degrees swept since this pin started. The needle parks at START_DEG. */
+  travelDeg: number;
+  arcCenterDeg: number;
+  letter: string;
   pinsSet: number;
   mistakes: number;
-
   elapsedMs: number;
-  lockoutUntilMs: number;
-
-  travelSinceFlipDeg: number;
-  nextFlipTravelDeg: number;
-  feedback: LockpickFeedback;
-  feedbackUntilMs: number;
-  feedbackSeq: number;
-
-  lastInputAt: number;
+  wrongUntilMs: number;
 }
 
-const clampInt = (value: number, min: number, max: number, fallback: number = min): number =>
+const int = (value: number, min: number, max: number, fallback: number): number =>
   Math.round(clamp(Number.isFinite(value) ? value : fallback, min, max));
 
-const rampProgress = (cfg: SafeConfig, pinIndex: number): number =>
-  cfg.pins > 1 ? clamp(pinIndex / (cfg.pins - 1), 0, 1) : 0;
+const num = (value: number, min: number, max: number, fallback: number): number =>
+  clamp(Number.isFinite(value) ? value : fallback, min, max);
 
-const arcForPin = (cfg: SafeConfig, pinIndex: number): number => {
-  const floor = Math.max(MIN_ARC_DEG, cfg.sweetSpotDeg * MIN_ARC_FRACTION);
-  const ramped = cfg.sweetSpotDeg * (1 - ARC_SHRINK_TOTAL * rampProgress(cfg, pinIndex));
-  return Math.max(floor, ramped);
-};
+const placeArc = (rnd: () => number): number =>
+  ARC_MIN_DEG + rnd() * (ARC_MAX_DEG - ARC_MIN_DEG);
 
-const speedForPin = (cfg: SafeConfig, pinIndex: number): number =>
-  cfg.rotationSpeed * BASE_DEG_PER_SEC * (1 + SPEED_GAIN_TOTAL * rampProgress(cfg, pinIndex));
-
-const placeSweetSpot = (
-  cfg: SafeConfig,
-  rnd: () => number,
-  pointerDeg: number,
-  direction: SpinDirection,
-  width: number,
-): number => {
-  const leadMax = cfg.jitter ? LEAD_MAX_JITTER_DEG : LEAD_MAX_DEG;
-  const lead = LEAD_MIN_DEG + width / 2 + rnd() * (leadMax - LEAD_MIN_DEG);
-  return normalizeDeg(pointerDeg + direction * lead);
-};
-
-const nextFlipTravel = (rnd: () => number): number =>
-  FLIP_MIN_TRAVEL_DEG + rnd() * (FLIP_MAX_TRAVEL_DEG - FLIP_MIN_TRAVEL_DEG);
-
-const relocateSweetSpot = (sim: Simulation, cfg: SafeConfig, fromDeg: number): void => {
-  sim.sweetCenterDeg = placeSweetSpot(cfg, sim.rnd, fromDeg, sim.direction, sim.sweetWidthDeg);
-  sim.travelSinceFlipDeg = 0;
-  sim.nextFlipTravelDeg = nextFlipTravel(sim.rnd);
-};
-
-const createSimulation = (cfg: SafeConfig): Simulation => {
-  const rnd = mulberry32(cfg.seed);
-  const direction: SpinDirection = rnd() < 0.5 ? -1 : 1;
-  const pointerDeg = rnd() * 360;
-  const sweetWidthDeg = arcForPin(cfg, 0);
-  return {
-    rnd,
-    status: 'running',
-    pointerDeg,
-    direction,
-    sweetWidthDeg,
-    sweetCenterDeg: placeSweetSpot(cfg, rnd, pointerDeg, direction, sweetWidthDeg),
-    pinsSet: 0,
-    mistakes: 0,
-    elapsedMs: 0,
-    lockoutUntilMs: 0,
-    travelSinceFlipDeg: 0,
-    nextFlipTravelDeg: nextFlipTravel(rnd),
-    feedback: 'none',
-    feedbackUntilMs: 0,
-    feedbackSeq: 0,
-    lastInputAt: 0,
-  };
-};
-
-const buildSnapshot = (sim: Simulation, cfg: SafeConfig): LockpickSnapshot => {
-  const timeLeftMs = Math.max(0, cfg.timeLimitMs - sim.elapsedMs);
-  return {
-    status: sim.status,
-    pointerDeg: sim.pointerDeg,
-    sweetCenterDeg: sim.sweetCenterDeg,
-    sweetWidthDeg: sim.sweetWidthDeg,
-    direction: sim.direction,
-    pins: cfg.pins,
-    pinsSet: sim.pinsSet,
-    mistakes: sim.mistakes,
-    mistakesAllowed: cfg.mistakesAllowed,
-    lives: cfg.lives,
-    timeLeftMs,
-    timeLimitMs: cfg.timeLimitMs,
-    timeFraction: cfg.timeLimitMs > 0 ? timeLeftMs / cfg.timeLimitMs : 0,
-    lockedOut: sim.status === 'running' && sim.elapsedMs < sim.lockoutUntilMs,
-    feedback: sim.feedback,
-    feedbackSeq: sim.feedbackSeq,
-  };
-};
+const pickLetter = (rnd: () => number): string =>
+  KEY_POOL[Math.min(KEY_POOL.length - 1, Math.floor(rnd() * KEY_POOL.length))];
 
 export function useLockpick(
   config: LockpickConfig,
-  onFinish: LockpickFinishHandler,
-): LockpickApi {
+  onFinish: (stats: GameStats, success: boolean) => void,
+): LockpickState & { attempt: (key: string) => void } {
+  const cfg = useMemo<Config>(() => {
+    const degPerSec = num(config.rotationSpeed, 0.1, 6, 1) * DEG_PER_SEC;
+    return {
+      pins: int(config.pins, 1, 12, 5),
+      timeLimitMs: int(config.timeLimitMs, 1000, 600000, 25000),
+      mistakesAllowed: int(config.mistakesAllowed, 1, 20, 3),
+      arcWidthDeg: num(config.sweetSpotDeg, 4, 90, 18),
+      degPerSec,
+      graceDeg: (degPerSec * GRACE_MS) / 1000,
+      seed: Math.abs(Math.floor(Number.isFinite(config.seed) ? config.seed : 1)) >>> 0,
+    };
+  }, [
+    config.pins,
+    config.timeLimitMs,
+    config.mistakesAllowed,
+    config.sweetSpotDeg,
+    config.rotationSpeed,
+    config.seed,
+  ]);
 
-  const cfg = useMemo<SafeConfig>(
-    () => {
-      const mistakesAllowed = clampInt(config.mistakesAllowed, 0, 20, 3);
-      return {
-        pins: clampInt(config.pins, 1, 12),
-        timeLimitMs: clampInt(config.timeLimitMs, 1000, 600000),
-        mistakesAllowed,
-        lives: Math.max(1, mistakesAllowed),
-        sweetSpotDeg: clamp(Number.isFinite(config.sweetSpotDeg) ? config.sweetSpotDeg : 16, 4, 90),
-        rotationSpeed: clamp(
-          Number.isFinite(config.rotationSpeed) ? config.rotationSpeed : 1,
-          0.1,
-          6,
-        ),
-        seed: Math.abs(Math.floor(Number.isFinite(config.seed) ? config.seed : 1)) >>> 0,
-        jitter: Boolean(config.jitter),
-      };
-    },
-    [
-      config.pins,
-      config.timeLimitMs,
-      config.mistakesAllowed,
-      config.sweetSpotDeg,
-      config.rotationSpeed,
-      config.seed,
-      config.jitter,
-    ],
-  );
+  const [state, setState] = useState<LockpickState>(() => ({
+    status: 'running',
+    pointerDeg: START_DEG,
+    arcCenterDeg: 180,
+    arcWidthDeg: cfg.arcWidthDeg,
+    graceDeg: cfg.graceDeg,
+    armed: false,
+    letter: 'W',
+    wrong: false,
+    pins: cfg.pins,
+    pinsSet: 0,
+    mistakes: 0,
+    mistakesAllowed: cfg.mistakesAllowed,
+    timeLeftMs: cfg.timeLimitMs,
+    timeFraction: 1,
+  }));
 
-  const simRef = useRef<Simulation | null>(null);
-  if (simRef.current === null) simRef.current = createSimulation(cfg);
-  const initialSim = simRef.current;
-
-  const [snapshot, setSnapshot] = useState<LockpickSnapshot>(() =>
-    buildSnapshot(initialSim, cfg),
-  );
-
-  const rafRef = useRef(0);
-  const lastFrameAtRef = useRef(0);
-  const startedAtRef = useRef(0);
-  const finishTimerRef = useRef(0);
-  const finishedRef = useRef(false);
-  const mountedRef = useRef(false);
-  const heldKeysRef = useRef<Set<string>>(new Set());
-
-  const onFinishRef = useRef<LockpickFinishHandler>(onFinish);
+  const onFinishRef = useRef(onFinish);
   onFinishRef.current = onFinish;
 
-  const publish = useCallback(() => {
-    if (!mountedRef.current) return;
-    const sim = simRef.current;
-    if (sim === null) return;
-    setSnapshot(buildSnapshot(sim, cfg));
-  }, [cfg]);
-
-  const finish = useCallback(
-    (success: boolean) => {
-      const sim = simRef.current;
-      if (sim === null || finishedRef.current || sim.status !== 'running') return;
-      finishedRef.current = true;
-      sim.status = success ? 'won' : 'lost';
-
-      if (rafRef.current !== 0) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = 0;
-      }
-
-      const stats: GameStats = {
-        durationMs: Math.max(0, Math.round(performance.now() - startedAtRef.current)),
-
-        mistakes: Math.min(sim.mistakes, cfg.mistakesAllowed),
-        progress: cfg.pins > 0 ? clamp(sim.pinsSet / cfg.pins, 0, 1) : 0,
-      };
-
-      publish();
-
-      finishTimerRef.current = window.setTimeout(() => {
-        finishTimerRef.current = 0;
-        if (!mountedRef.current) return;
-        onFinishRef.current(stats, success);
-      }, FINISH_DELAY_MS);
+  const publish = useCallback(
+    (sim: Sim) => {
+      const timeLeftMs = Math.max(0, cfg.timeLimitMs - sim.elapsedMs);
+      const opens = sim.arcCenterDeg - cfg.arcWidthDeg / 2;
+      const closes = sim.arcCenterDeg + cfg.arcWidthDeg / 2 + cfg.graceDeg;
+      setState({
+        status: sim.status,
+        pointerDeg: normalizeDeg(START_DEG + sim.travelDeg),
+        arcCenterDeg: sim.arcCenterDeg,
+        arcWidthDeg: cfg.arcWidthDeg,
+        graceDeg: cfg.graceDeg,
+        armed: sim.status === 'running' && sim.travelDeg >= opens && sim.travelDeg <= closes,
+        letter: sim.letter,
+        wrong: sim.elapsedMs < sim.wrongUntilMs,
+        pins: cfg.pins,
+        pinsSet: sim.pinsSet,
+        mistakes: sim.mistakes,
+        mistakesAllowed: cfg.mistakesAllowed,
+        timeLeftMs,
+        timeFraction: cfg.timeLimitMs > 0 ? timeLeftMs / cfg.timeLimitMs : 0,
+      });
     },
-    [cfg, publish],
+    [cfg],
   );
 
-  const attempt = useCallback(() => {
-    const sim = simRef.current;
-    if (sim === null || sim.status !== 'running') return;
-
-    const now = performance.now();
-    if (now - sim.lastInputAt < INPUT_COOLDOWN_MS) return;
-    sim.lastInputAt = now;
-
-    if (sim.elapsedMs < sim.lockoutUntilMs) return;
-
-    const sinceFrameMs = clamp(now - lastFrameAtRef.current, 0, MAX_FRAME_DT_MS);
-    const liveDeg = normalizeDeg(
-      sim.pointerDeg + sim.direction * speedForPin(cfg, sim.pinsSet) * (sinceFrameMs / 1000),
-    );
-    sim.pointerDeg = liveDeg;
-
-    const hit = isWithinArc(liveDeg, sim.sweetCenterDeg, sim.sweetWidthDeg);
-    sim.feedbackSeq += 1;
-    sim.feedbackUntilMs = sim.elapsedMs + LOCKOUT_MS;
-
-    if (hit) {
-      sim.pinsSet += 1;
-      sim.feedback = 'hit';
-      if (sim.pinsSet >= cfg.pins) {
-        finish(true);
-        return;
-      }
-
-      sim.sweetWidthDeg = arcForPin(cfg, sim.pinsSet);
-      relocateSweetSpot(sim, cfg, liveDeg);
-    } else {
-      sim.mistakes += 1;
-      sim.feedback = 'miss';
-      sim.lockoutUntilMs = sim.elapsedMs + LOCKOUT_MS;
-      relocateSweetSpot(sim, cfg, liveDeg);
-
-      if (sim.mistakes >= cfg.lives) {
-        finish(false);
-        return;
-      }
-    }
-
-    publish();
-  }, [cfg, finish, publish]);
+  const attemptRef = useRef<(key: string) => void>(() => undefined);
 
   useEffect(() => {
-    mountedRef.current = true;
-    finishedRef.current = false;
-    heldKeysRef.current.clear();
+    const rnd = mulberry32(cfg.seed);
+    const sim: Sim = {
+      rnd,
+      status: 'running',
+      travelDeg: 0,
+      arcCenterDeg: placeArc(rnd),
+      letter: pickLetter(rnd),
+      pinsSet: 0,
+      mistakes: 0,
+      elapsedMs: 0,
+      wrongUntilMs: 0,
+    };
+    publish(sim);
 
-    const sim = createSimulation(cfg);
-    simRef.current = sim;
-    startedAtRef.current = performance.now();
-    lastFrameAtRef.current = 0;
-    setSnapshot(buildSnapshot(sim, cfg));
+    const startedAt = performance.now();
+    let last = startedAt;
+    let raf = 0;
+    let finishTimer = 0;
+    let reported = false;
 
-    const step = (dtMs: number): void => {
-      if (sim.status !== 'running') return;
+    // Travel is measured from the pin's start, so these never wrap past 360.
+    const openAt = (s: Sim): number => s.arcCenterDeg - cfg.arcWidthDeg / 2;
+    const closeAt = (s: Sim): number => s.arcCenterDeg + cfg.arcWidthDeg / 2 + cfg.graceDeg;
 
-      sim.elapsedMs += dtMs;
-
-      if (sim.elapsedMs >= cfg.timeLimitMs) {
-        sim.elapsedMs = cfg.timeLimitMs;
-        finish(false);
-        return;
-      }
-
-      const stepDeg = speedForPin(cfg, sim.pinsSet) * (dtMs / 1000);
-      sim.travelSinceFlipDeg += stepDeg;
-
-      if (cfg.jitter && sim.travelSinceFlipDeg >= sim.nextFlipTravelDeg) {
-        sim.direction = sim.direction === 1 ? -1 : 1;
-        sim.travelSinceFlipDeg = 0;
-        sim.nextFlipTravelDeg = nextFlipTravel(sim.rnd);
-      }
-
-      sim.pointerDeg = normalizeDeg(sim.pointerDeg + sim.direction * stepDeg);
-
-      if (sim.feedback !== 'none' && sim.elapsedMs >= sim.feedbackUntilMs) {
-        sim.feedback = 'none';
-      }
+    const report = (): void => {
+      if (reported) return;
+      reported = true;
+      const stats: GameStats = {
+        durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
+        mistakes: Math.min(sim.mistakes, cfg.mistakesAllowed),
+        progress: clamp(sim.pinsSet / cfg.pins, 0, 1),
+      };
+      const success = sim.status === 'won';
+      finishTimer = window.setTimeout(() => onFinishRef.current(stats, success), FINISH_DELAY_MS);
     };
 
     const loop = (now: number): void => {
-      const last = lastFrameAtRef.current;
-      lastFrameAtRef.current = now;
+      const dt = Math.min(now - last, 100);
+      last = now;
 
-      const dt = last === 0 ? 0 : clamp(now - last, 0, MAX_FRAME_DT_MS);
+      sim.elapsedMs += dt;
+      if (sim.elapsedMs >= cfg.timeLimitMs) {
+        sim.elapsedMs = cfg.timeLimitMs;
+        sim.status = 'lost';
+      } else {
+        sim.travelDeg += cfg.degPerSec * (dt / 1000);
 
-      step(dt);
-      publish();
+        // The needle cleared the arc and its grace tail without a hit.
+        if (sim.travelDeg > closeAt(sim)) {
+          sim.mistakes += 1;
+          sim.status = 'lost';
+        }
+      }
 
-      rafRef.current = sim.status === 'running' ? requestAnimationFrame(loop) : 0;
+      publish(sim);
+
+      if (sim.status === 'running') raf = requestAnimationFrame(loop);
+      else report();
     };
 
-    rafRef.current = requestAnimationFrame(loop);
+    raf = requestAnimationFrame(loop);
+
+    attemptRef.current = (key: string): void => {
+      if (sim.status !== 'running') return;
+
+      const inWindow = sim.travelDeg >= openAt(sim) && sim.travelDeg <= closeAt(sim);
+
+      if (inWindow && key === sim.letter) {
+        sim.pinsSet += 1;
+        if (sim.pinsSet >= cfg.pins) {
+          sim.status = 'won';
+          publish(sim);
+          report();
+          return;
+        }
+        // Fresh pin: needle back to the start, new spot, new key.
+        sim.travelDeg = 0;
+        sim.arcCenterDeg = placeArc(sim.rnd);
+        sim.letter = pickLetter(sim.rnd);
+        publish(sim);
+        return;
+      }
+
+      // Wrong key, or the right key too early.
+      sim.mistakes += 1;
+      sim.wrongUntilMs = sim.elapsedMs + WRONG_FLASH_MS;
+      if (sim.mistakes >= cfg.mistakesAllowed) {
+        sim.status = 'lost';
+        publish(sim);
+        report();
+        return;
+      }
+
+      publish(sim);
+    };
 
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.repeat) return;
-      const code = event.code;
-      if (code !== 'Space' && code !== 'Enter' && code !== 'NumpadEnter') return;
-
-      if (heldKeysRef.current.has(code)) return;
-      heldKeysRef.current.add(code);
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+      const key = event.key.toUpperCase();
+      if (!KEY_POOL.includes(key as (typeof KEY_POOL)[number])) return;
       event.preventDefault();
-      attempt();
-    };
-
-    const onKeyUp = (event: KeyboardEvent): void => {
-      heldKeysRef.current.delete(event.code);
-    };
-
-    const onMouseDown = (event: MouseEvent): void => {
-      if (event.button !== 0) return;
-
-      const target = event.target;
-      if (target instanceof Element && target.closest('button, a, [role="button"]')) return;
-      attempt();
-    };
-
-    const onBlur = (): void => {
-      heldKeysRef.current.clear();
+      attemptRef.current(key);
     };
 
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('blur', onBlur);
 
     return () => {
-      mountedRef.current = false;
-      if (rafRef.current !== 0) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = 0;
-      }
-      if (finishTimerRef.current !== 0) {
-        clearTimeout(finishTimerRef.current);
-        finishTimerRef.current = 0;
-      }
+      cancelAnimationFrame(raf);
+      if (finishTimer) clearTimeout(finishTimer);
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('blur', onBlur);
-      heldKeysRef.current.clear();
     };
-  }, [cfg, attempt, finish, publish]);
+  }, [cfg, publish]);
 
-  return { ...snapshot, attempt };
+  const attempt = useCallback((key: string) => attemptRef.current(key), []);
+
+  return { ...state, attempt };
 }
