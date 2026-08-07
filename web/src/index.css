@@ -1,92 +1,68 @@
 /*
- * nexdev_vehkeys — NUI theme + panel primitives.
- * Owner: web scaffold (agent F). Consumed by GameShell, Lockpick, Hotwire.
+ * nexdev_vehkeys — NUI base styles.
+ * Targets Chromium 103 (FiveM CEF): no color-mix/oklch/:has/CSS-nesting.
  *
- * Chromium 103 rules obeyed here:
- *   - no backdrop filtering (explicitly banned; depth comes from layered
- *     box-shadow + gradients instead)
- *   - no color-mix()/oklch()/@property/:has()/CSS-nesting/dvh
- *   - cascade layers, custom properties, conic/radial gradients, clip-path
- *     and element filter() are all fine on 103 and are used freely.
- *
- * The whole palette is driven by --accent-neon: change that single triplet
- * (Lua can push Config.UI.theme.accent into it at runtime) and the primary,
- * accent, ring, glow and neon utilities all move with it.
+ * This is the stock shadcn neutral dark palette: monochrome, with red reserved
+ * for destructive. Nothing here introduces an accent hue — if you want one,
+ * change --primary and every component follows.
  */
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Inter, bundled rather than fetched — FiveM's CEF has no reliable network and
+ * no webfont would load in game. One variable file covers every weight, and
+ * Vite emits it to dist/assets/, which fxmanifest already ships.
+ */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: block;
+  src: url('./assets/inter.woff2') format('woff2');
+}
+
 @layer base {
   :root {
-    /* ── Accent engine ───────────────────────────────────────────────── */
-    --accent-neon: 168 94% 52%;
-    --accent-neon-soft: 168 90% 66%;
-    --accent-neon-2: 276 88% 68%;
+    --background: 0 0% 3.9%;
+    --foreground: 0 0% 98%;
 
-    /* ── shadcn token set (H S% L% triplets, no hsl() wrapper) ───────── */
-    --background: 224 36% 4%;
-    --foreground: 210 28% 96%;
+    --card: 0 0% 3.9%;
+    --card-foreground: 0 0% 98%;
 
-    --card: 222 30% 7%;
-    --card-foreground: 210 28% 96%;
+    --popover: 0 0% 3.9%;
+    --popover-foreground: 0 0% 98%;
 
-    --popover: 222 32% 6%;
-    --popover-foreground: 210 28% 96%;
+    --primary: 0 0% 98%;
+    --primary-foreground: 0 0% 9%;
 
-    --primary: var(--accent-neon);
-    --primary-foreground: 195 90% 6%;
+    --secondary: 0 0% 14.9%;
+    --secondary-foreground: 0 0% 98%;
 
-    --secondary: 220 22% 13%;
-    --secondary-foreground: 210 26% 93%;
+    --muted: 0 0% 14.9%;
+    --muted-foreground: 0 0% 63.9%;
 
-    --muted: 220 20% 12%;
-    --muted-foreground: 216 14% 64%;
+    --accent: 0 0% 14.9%;
+    --accent-foreground: 0 0% 98%;
 
-    --accent: var(--accent-neon);
-    --accent-foreground: 195 90% 6%;
+    /* Brighter than stock: this paints thin strokes over the game, not buttons. */
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
 
-    --destructive: 358 84% 58%;
-    --destructive-foreground: 0 0% 100%;
-
-    --success: 152 74% 45%;
-    --success-foreground: 155 80% 5%;
-
-    --warning: 38 96% 58%;
-    --warning-foreground: 30 90% 6%;
-
-    --border: 218 26% 16%;
-    --input: 218 26% 19%;
-    --ring: var(--accent-neon);
+    --border: 0 0% 14.9%;
+    --input: 0 0% 14.9%;
+    --ring: 0 0% 83.1%;
 
     --radius: 0.75rem;
-
-    /* Pure-white rim used for inset highlights at 4–12% alpha. */
-    --rim: 0 0% 100%;
-    /* Shadows are tinted toward the background hue, never neutral black. */
-    --shadow-color: 224 70% 2%;
 
     color-scheme: dark;
   }
 
-  * {
-    border-color: hsl(var(--border));
-  }
-
   /*
-   * Root font-size clamp: every dimension in the UI is expressed in rem, so
-   * this single line is what makes the panel read identically at 1080p and
-   * 1440p. 0.83vw => ~15.9px at 1920 wide, ~21px at 2560 (clamped to 18).
-   */
-  html {
-    font-size: clamp(14px, 0.83vw, 18px);
-    -webkit-text-size-adjust: 100%;
-  }
-
-  /*
-   * CRITICAL: the NUI page is a full-screen browser surface layered over the
-   * running game. Any painted background here would black out GTA entirely.
+   * CRITICAL: the NUI page is a full-screen surface layered over the running
+   * game. Any painted background here would black out GTA entirely.
    */
   html,
   body,
@@ -101,8 +77,6 @@
     overflow: hidden;
     color: hsl(var(--foreground));
     -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    font-variant-ligatures: none;
     user-select: none;
     -webkit-user-select: none;
     cursor: default;
@@ -126,243 +100,38 @@
   }
 }
 
-@layer components {
-  /*
-   * .nex-panel — the shared chrome: one hairline border, an inner top
-   * highlight, an inner full rim, a deep drop shadow and a soft accent bloom.
-   * All five live in a single box-shadow list because backdrop filtering is off
-   * the table and this is what sells "glass" without blurring anything.
-   */
-  .nex-panel {
-    position: relative;
-    isolation: isolate;
-    border-radius: calc(var(--radius) + 0.25rem);
-    border: 1px solid hsl(var(--rim) / 0.09);
-    background-color: hsl(var(--card) / 0.94);
-    background-image:
-      linear-gradient(
-        180deg,
-        hsl(var(--rim) / 0.045) 0%,
-        hsl(var(--rim) / 0) 38%,
-        hsl(var(--shadow-color) / 0.35) 100%
-      ),
-      radial-gradient(
-        120% 90% at 50% -20%,
-        hsl(var(--accent-neon) / 0.14) 0%,
-        hsl(var(--accent-neon) / 0) 60%
-      );
-    box-shadow:
-      inset 0 1px 0 0 hsl(var(--rim) / 0.1),
-      inset 0 0 0 1px hsl(var(--rim) / 0.035),
-      0 0.125rem 0.25rem -0.125rem hsl(var(--shadow-color) / 0.9),
-      0 1.75rem 4.5rem -1.25rem hsl(var(--shadow-color) / 0.9),
-      0 0 6rem -2.5rem hsl(var(--accent-neon) / 0.75);
-  }
-
-  /* Neon rim light along the top edge of the panel. */
-  .nex-panel::before {
-    content: '';
-    position: absolute;
-    left: 12%;
-    right: 12%;
-    top: -1px;
-    height: 1px;
-    pointer-events: none;
-    background-image: linear-gradient(
-      90deg,
-      hsl(var(--accent-neon) / 0) 0%,
-      hsl(var(--accent-neon) / 0.85) 50%,
-      hsl(var(--accent-neon) / 0) 100%
-    );
-    z-index: 1;
-  }
-
-  /*
-   * .nex-well — recessed sub-surface (dial housing, wire board, stat strips).
-   * Reads as carved into the panel rather than floating on it.
-   */
-  .nex-well {
-    position: relative;
-    border-radius: var(--radius);
-    border: 1px solid hsl(var(--rim) / 0.05);
-    background-color: hsl(var(--background) / 0.55);
-    background-image: linear-gradient(
-      180deg,
-      hsl(var(--shadow-color) / 0.45) 0%,
-      hsl(var(--shadow-color) / 0.1) 100%
-    );
-    box-shadow:
-      inset 0 0.125rem 0.625rem 0 hsl(var(--shadow-color) / 0.8),
-      inset 0 -1px 0 0 hsl(var(--rim) / 0.05);
-  }
-
-  /* .nex-raised — chips, pips, keycaps: sits proud of the panel. */
-  .nex-raised {
-    border: 1px solid hsl(var(--rim) / 0.08);
-    background-image: linear-gradient(
-      180deg,
-      hsl(var(--rim) / 0.07) 0%,
-      hsl(var(--rim) / 0.015) 55%,
-      hsl(var(--shadow-color) / 0.2) 100%
-    );
-    box-shadow:
-      inset 0 1px 0 0 hsl(var(--rim) / 0.1),
-      0 0.0625rem 0.125rem 0 hsl(var(--shadow-color) / 0.7);
-  }
-
-  /* Accent-driven active state. Use on the element, never on a backdrop. */
-  .nex-glow {
-    border-color: hsl(var(--accent-neon) / 0.55);
-    box-shadow:
-      inset 0 0 0 1px hsl(var(--accent-neon) / 0.28),
-      inset 0 0 1.25rem -0.5rem hsl(var(--accent-neon) / 0.9),
-      0 0 0 1px hsl(var(--accent-neon) / 0.35),
-      0 0 1.5rem -0.375rem hsl(var(--accent-neon) / 0.6);
-  }
-
-  .nex-glow-success {
-    border-color: hsl(var(--success) / 0.6);
-    box-shadow:
-      inset 0 0 1.25rem -0.5rem hsl(var(--success) / 0.9),
-      0 0 0 1px hsl(var(--success) / 0.4),
-      0 0 1.75rem -0.375rem hsl(var(--success) / 0.65);
-  }
-
-  .nex-glow-danger {
-    border-color: hsl(var(--destructive) / 0.6);
-    box-shadow:
-      inset 0 0 1.25rem -0.5rem hsl(var(--destructive) / 0.9),
-      0 0 0 1px hsl(var(--destructive) / 0.4),
-      0 0 1.75rem -0.375rem hsl(var(--destructive) / 0.65);
-  }
-
-  /* Hairline divider that fades at both ends. */
-  .nex-hairline {
-    height: 1px;
-    width: 100%;
-    border: 0;
-    background-image: linear-gradient(
-      90deg,
-      hsl(var(--rim) / 0) 0%,
-      hsl(var(--rim) / 0.1) 18%,
-      hsl(var(--rim) / 0.1) 82%,
-      hsl(var(--rim) / 0) 100%
-    );
-  }
-
-  /* Timers / counters: fixed-width digits so nothing jitters while counting. */
-  .nex-tabular {
-    @apply font-mono;
-    font-variant-numeric: tabular-nums;
-    font-feature-settings: 'tnum' 1;
-    letter-spacing: 0.01em;
-  }
-
-  .nex-neon-text {
-    color: hsl(var(--accent-neon));
-    text-shadow:
-      0 0 0.75rem hsl(var(--accent-neon) / 0.55),
-      0 0 2rem hsl(var(--accent-neon) / 0.25);
-  }
-
-  /* Small uppercase label used for section headers and stat captions. */
-  .nex-label {
-    font-size: 0.6875rem;
-    line-height: 1;
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: hsl(var(--muted-foreground));
-  }
-
-  /* Faint technical grid for well interiors (wire board backdrop). */
-  .nex-grid {
-    background-image:
-      linear-gradient(hsl(var(--rim) / 0.035) 1px, transparent 1px),
-      linear-gradient(90deg, hsl(var(--rim) / 0.035) 1px, transparent 1px);
-    background-size: 1.5rem 1.5rem;
-    background-position: center center;
-  }
-
-  /* Keycap hint shown on hotwire nodes / cancel affordance. */
-  .nex-key {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 1.25rem;
-    height: 1.25rem;
-    padding: 0 0.3125rem;
-    border-radius: 0.3125rem;
-    border: 1px solid hsl(var(--rim) / 0.14);
-    background-image: linear-gradient(
-      180deg,
-      hsl(var(--rim) / 0.1) 0%,
-      hsl(var(--rim) / 0.02) 100%
-    );
-    box-shadow:
-      inset 0 1px 0 0 hsl(var(--rim) / 0.14),
-      0 1px 0 0 hsl(var(--shadow-color) / 0.8);
-    font-size: 0.625rem;
-    font-weight: 700;
-    line-height: 1;
-    letter-spacing: 0.04em;
-    color: hsl(var(--foreground) / 0.82);
-  }
-
-  /*
-   * Full-viewport dim used behind the panel. Deliberately NOT opaque and
-   * transparent at the edges so the vehicle stays readable around the UI.
-   */
-  .nex-scrim {
-    background-image: radial-gradient(
-      ellipse 70% 70% at 50% 50%,
-      hsl(var(--shadow-color) / 0.74) 0%,
-      hsl(var(--shadow-color) / 0.42) 45%,
-      hsl(var(--shadow-color) / 0) 78%
-    );
-  }
-}
-
 /*
- * Keyframes live outside the cascade layers on purpose: @keyframes inside
- * @layer is legal on 103 but the layer ordering interacts badly with
- * Tailwind's own utilities layer in some CEF builds.
+ * Keyframes live outside the cascade layers on purpose: @layer keyframes
+ * interact badly with Tailwind's own utilities layer in some CEF builds.
  */
-@keyframes nex-flash-success {
-  0% {
-    opacity: 0;
-  }
-  22% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes nex-flash-fail {
-  0% {
-    opacity: 0;
-  }
-  18% {
-    opacity: 1;
-  }
-  46% {
-    opacity: 0.35;
-  }
-  70% {
-    opacity: 0.8;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes nex-scanline {
+@keyframes nvk-in {
   from {
-    transform: translate3d(0, -100%, 0);
+    opacity: 0;
+    transform: scale(0.94);
   }
   to {
-    transform: translate3d(0, 100%, 0);
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes nvk-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@layer components {
+  /* Settle the whole widget in rather than snapping it onto the screen. */
+  .nvk-in {
+    animation: nvk-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* Used for the key glyph, which swaps every time a pin is set. */
+  .nvk-fade {
+    animation: nvk-fade 220ms ease-out both;
   }
 }
