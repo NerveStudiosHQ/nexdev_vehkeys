@@ -3,7 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
+    <!--
+      Do NOT declare color-scheme here. It makes the UA paint its own dark
+      canvas (#121212), which lands in game as a grey sheet over everything.
+      The page must stay fully transparent; the palette is dark on its own.
+    -->
     <title>nexdev_vehkeys</title>
     <script type="module" crossorigin src="./assets/index.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/style.css">
