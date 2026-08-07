@@ -1,0 +1,122 @@
+# nexdev_vehkeys
+
+Vehicle keys with two skill-based ways to take a car you do not own: **lockpicking** the door
+and **hotwiring** the ignition. Both are custom minigames, both are validated server-side.
+
+---
+
+## Requirements
+
+| Resource | Required | Used for |
+|---|---|---|
+| `ox_lib` | yes | notifications, progress, text UI, keybinds, locales |
+| `oxmysql` | optional | owned-vehicle lookups (`Config.Database`) |
+| `ox_target` | optional | targeting instead of a keybind (`Config.Interaction.useOxTarget`) |
+
+**Frameworks** — ox_core, Qbox, QBCore, ESX, or standalone. Detected automatically; override with
+`Config.Framework`.
+
+**Inventories** — ox_inventory, qs-inventory, codem-inventory, qb-inventory, or the framework's
+own. Detected automatically. A missing optional resource degrades gracefully instead of erroring.
+
+---
+
+## Install
+
+1. Drop the `nexdev_vehkeys` folder into your `resources` directory.
+
+2. Add the items to your inventory. Defaults:
+
+   | Item | Used by |
+   |---|---|
+   | `lockpick` | lockpicking |
+   | `advancedlockpick` | lockpicking, breaks far less often |
+   | `screwdriverset` | hotwiring |
+   | `electronickit` | hotwiring, breaks far less often |
+
+   Rename them under `Config.Lockpick.items` / `Config.Hotwire.items`, or set
+   `requireItem = false` to skip items entirely.
+
+3. Start it **after** `ox_lib`:
+
+   ```cfg
+   ensure ox_lib
+   ensure oxmysql        # optional
+   ensure qbx_core       # or es_extended / qb-core / ox_core
+   ensure nexdev_vehkeys
+   ```
+
+4. Open `config.lua` and set `Config.Framework`, `Config.Database` and
+   `Config.Keys.jobVehicleGroups` for your server. Everything else ships with working defaults.
+
+Nothing else to do — the interface is prebuilt and ready to run.
+
+---
+
+## Configuration
+
+Everything lives in `config.lua`. Difficulty resolves **most specific first**:
+
+```
+difficultyByModel  →  difficultyByClass  →  defaultPreset
+```
+
+Four presets per minigame (`easy` / `medium` / `hard` / `extreme`) control pin count, grid size,
+time limit, mistakes allowed and speed. Tune the presets once and every vehicle class follows.
+
+Worth reviewing before launch:
+
+- `Config.Keys` — who gets keys automatically, and whether hotwiring grants one
+- `Config.Lockpick.blacklistedModels` / `Config.Hotwire.blacklistedModels` — emergency vehicles are
+  blocked by default
+- `Config.Police` — alert chance, minimum officers online, dispatch integration
+- `Config.Security` — attempt limits, cooldowns and distance checks
+
+---
+
+## Admin commands
+
+All restricted to admins.
+
+| Command | Description |
+|---|---|
+| `/nexkeys_give [id] [plate]` | Give a player keys for a plate |
+| `/nexkeys_remove [id] [plate]` | Remove a plate from a player's keyring |
+| `/nexkeys_list [id]` | List the plates a player holds keys for |
+| `/nexkeys_debug [id]` | Print diagnostic state to the console |
+
+---
+
+## Exports
+
+Server-side:
+
+```lua
+exports.nexdev_vehkeys:HasKey(source, plate)        -- boolean
+exports.nexdev_vehkeys:GetKeys(source)              -- table of plates
+exports.nexdev_vehkeys:TagJobVehicle(netId, group)  -- mark a spawned vehicle as a job vehicle
+exports.nexdev_vehkeys:UntagJobVehicle(netId)
+```
+
+Use `TagJobVehicle` from your garage or job resource when it spawns a duty vehicle. Job keys are
+granted only for models listed in `Config.Keys.jobVehicleGroups`, so tagging alone cannot be used
+to hand out keys for arbitrary vehicles.
+
+---
+
+## Translations
+
+Copy `locales/en.json`, translate the values, and point `Config.Locale` at the new filename.
+
+---
+
+## Security
+
+The server is the authority. The client cannot grant itself keys, unlock a vehicle or mark one as
+hotwired — every attempt is issued a single-use token bound to the player and the vehicle, and the
+result is checked against attempt timing, a server-side distance re-check, per-player rate limits,
+per-vehicle attempt caps and cooldowns before anything is granted. Item consumption and break rolls
+are decided server-side only.
+
+Set `Config.Logs.discordWebhook` through a server convar rather than editing it into the config, and
+review `Config.Security.autoKick` before enabling it.
