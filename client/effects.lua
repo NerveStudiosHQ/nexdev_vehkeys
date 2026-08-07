@@ -11,6 +11,7 @@ local NetworkHasControlOfEntity = NetworkHasControlOfEntity
 local NetworkRequestControlOfEntity = NetworkRequestControlOfEntity
 local GetIsVehicleEngineRunning = GetIsVehicleEngineRunning
 local SetVehicleEngineOn = SetVehicleEngineOn
+local SetVehicleNeedsToBeHotwired = SetVehicleNeedsToBeHotwired
 
 local ANIM_TIMEOUT_MS = 5000
 local MODEL_TIMEOUT_MS = 5000
@@ -237,6 +238,10 @@ function Effects.StallEngine(vehicle, durationMs)
 
         SetVehicleEngineOn(vehicle, false, true, true)
         SetVehicleUndriveable(vehicle, true)
+
+        -- Keeps the ped off GTA's hotwire routine, which would otherwise crank
+        -- the ignition on a loop for the whole stall.
+        SetVehicleNeedsToBeHotwired(vehicle, false)
 
         local deadline = GetGameTimer() + durationMs
         while GetGameTimer() < deadline do

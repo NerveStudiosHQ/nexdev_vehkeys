@@ -4,9 +4,12 @@ _G.Keys = Keys
 local RESOURCE <const> = 'nexdev_vehkeys'
 local DRIVER_SEAT <const> = -1
 
-local GATE_INTERVAL <const> = 200
 local SYNC_COOLDOWN <const> = 5000
 local NOTIFY_COOLDOWN <const> = 4000
+
+-- INPUT_VEH_ACCELERATE. Holding it is what cranks the ignition, so it is
+-- suppressed while the player has no key rather than letting the engine catch.
+local INPUT_VEH_ACCELERATE <const> = 71
 
 local CLASS_CYCLE <const> = 13
 
@@ -17,6 +20,8 @@ local GetVehicleNumberPlateText = GetVehicleNumberPlateText
 local GetIsVehicleEngineRunning = GetIsVehicleEngineRunning
 local SetVehicleEngineOn = SetVehicleEngineOn
 local SetVehicleUndriveable = SetVehicleUndriveable
+local SetVehicleNeedsToBeHotwired = SetVehicleNeedsToBeHotwired
+local DisableControlAction = DisableControlAction
 local SetVehicleDoorsLocked = SetVehicleDoorsLocked
 local GetVehicleClass = GetVehicleClass
 local NetworkDoesNetworkIdExist = NetworkDoesNetworkIdExist
@@ -178,6 +183,10 @@ local function shouldGate()
     if not DoesEntityExist(vehicle) then return false end
     if GetVehicleClass(vehicle) == CLASS_CYCLE then return false end
 
+    -- A hotwired vehicle is drivable without a key. Without this the gate cuts
+    -- the engine the hotwire just started, and the two fight indefinitely.
+    if isHotwired(vehicle) then return false end
+
     return not Keys.HasForVehicle(vehicle)
 end
 
@@ -211,10 +220,21 @@ local function startGate()
             verifyPlate(plateOf(vehicle))
 
             SetVehicleEngineOn(vehicle, false, true, true)
+
+            -- Stops the ped running GTA's own hotwire routine, which is a
+            -- start attempt on a loop all by itself.
+            SetVehicleNeedsToBeHotwired(vehicle, false)
+
             if settings.undriveable then SetVehicleUndriveable(vehicle, true) end
             notifyOnce(L('no_keys', 'You do not have keys for this vehicle.'), 'error')
         end
 
+        --[[
+            Runs every frame on purpose. The old 200ms poll only cut the engine
+            *after* noticing it running, and the ignition kept catching in the
+            gap — which is what made the engine cycle on and off forever.
+            Suppressing the crank each frame means it never turns over at all.
+        ]]
         while running and gating and gateGeneration == generation do
             if not shouldGate() then break end
 
@@ -230,13 +250,16 @@ local function startGate()
 
             if not current or not DoesEntityExist(current) then break end
 
+            DisableControlAction(0, INPUT_VEH_ACCELERATE, true)
+            SetVehicleNeedsToBeHotwired(current, false)
+
             if GetIsVehicleEngineRunning(current) then
 
                 SetVehicleEngineOn(current, false, true, true)
                 notifyOnce(L('no_keys', 'You do not have keys for this vehicle.'), 'error')
             end
 
-            Wait(GATE_INTERVAL)
+            Wait(0)
         end
 
         if gateGeneration == generation then stopGate() end
