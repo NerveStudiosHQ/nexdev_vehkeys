@@ -118,6 +118,14 @@ export default function App(): React.JSX.Element {
 
   return (
     <>
+      {/*
+       * Dev harness only. In game the page must paint nothing at all, so this
+       * stand-in for the world behind the UI never renders inside FiveM.
+       */}
+      {isEnvBrowser() ? (
+        <div className="pointer-events-none fixed inset-0 bg-neutral-900" style={{ zIndex: -1 }} />
+      ) : null}
+
       {session ? (
         <div className="fixed inset-0 grid place-items-center">
           {session.kind === 'lockpick' ? (

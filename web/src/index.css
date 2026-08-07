@@ -57,17 +57,23 @@
 
     --radius: 0.75rem;
 
-    color-scheme: dark;
+    /*
+     * NO color-scheme HERE. With html/body transparent nothing supplies a
+     * background, so `color-scheme: dark` makes the UA paint its own dark
+     * canvas — which shows up in game as a grey sheet over everything.
+     * The palette above is already dark; the scheme hint buys us nothing.
+     */
   }
 
   /*
    * CRITICAL: the NUI page is a full-screen surface layered over the running
-   * game. Any painted background here would black out GTA entirely.
+   * game. Any painted background here would black out GTA entirely — this
+   * includes the UA canvas, which is why color-scheme is left unset above.
    */
   html,
   body,
   #root {
-    background: transparent;
+    background: transparent !important;
   }
 
   body {
