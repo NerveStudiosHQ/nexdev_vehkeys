@@ -176,7 +176,11 @@ Config = {
         },
 
         cooldownMs            = 5000,
-        failCooldownMs        = 25000,
+
+        -- Short on purpose: botching a hotwire should cost you a few seconds,
+        -- not lock you out of the car you are standing in.
+        failCooldownMs        = 3000,
+
         positioningMs         = 1500,
         engineStallOnFail     = true,
         engineStallDurationMs = 10000,
@@ -196,7 +200,11 @@ Config = {
         alertPolice           = true,
         policeAlertChance     = 0.45,
         killsEngineOnExit     = true,   -- engine dies when the thief leaves the vehicle
-        maxAttemptsPerVehicle = 6,
+
+        -- 0 = keep trying. Failures are already paced by failCooldownMs above
+        -- and Config.Security.cooldownMs, so a hard per-vehicle cap only ends
+        -- up bricking a car for vehicleAttemptResetMs after a bad run.
+        maxAttemptsPerVehicle = 0,
     },
 
     -- ── Security ─────────────────────────────────────────────────────────────
