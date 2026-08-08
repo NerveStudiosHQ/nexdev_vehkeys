@@ -54,6 +54,9 @@ export interface UiOptions {
   showTimer: boolean;
   showMistakes: boolean;
   allowEscToCancel: boolean;
+
+  /** Config.UI.accentColor — hex or an `H S% L%` triplet. */
+  accent?: string;
 }
 
 export interface NuiOpenData {

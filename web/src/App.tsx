@@ -3,6 +3,7 @@ import Hotwire from './games/Hotwire/Hotwire';
 import Lockpick from './games/Lockpick/Lockpick';
 import { useKeyPress } from '@/hooks/useKeyPress';
 import { useNuiEvent } from '@/hooks/useNuiEvent';
+import { applyAccent } from '@/lib/accent';
 import { debugData, isEnvBrowser, postNui } from '@/lib/nui';
 import type {
   GameStats,
@@ -66,8 +67,13 @@ export default function App(): React.JSX.Element {
   useNuiEvent<NuiOpenData>('open', (data) => {
     if (!data || typeof data.token !== 'string' || typeof data.config !== 'object') return;
 
-    const ui: UiOptions = { ...DEFAULT_UI, ...(data.ui ?? {}) };
+    // The Lua side sends these top-level, and also nested under locale.ui for
+    // backwards compatibility. Read both so neither shape gets ignored.
+    const nested = (data.locale as { ui?: Partial<UiOptions> } | undefined)?.ui;
+    const ui: UiOptions = { ...DEFAULT_UI, ...(nested ?? {}), ...(data.ui ?? {}) };
     const locale: LocaleStrings = data.locale ?? {};
+
+    applyAccent(ui.accent);
 
     settledRef.current = false;
     if (data.game === 'lockpick') {

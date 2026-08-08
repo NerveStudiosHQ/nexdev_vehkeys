@@ -76,6 +76,19 @@ local STRINGS <const> = {
     { 'ui_esc_to_cancel',        'ESC to abort' },
 }
 
+function NUI.BuildUi()
+    local accent = conf('UI.accentColor', nil)
+
+    return {
+        showTimer = conf('UI.showTimer', true) ~= false,
+        showMistakes = conf('UI.showMistakes', true) ~= false,
+        allowEscToCancel = conf('UI.allowEscToCancel', true) ~= false,
+        blurBackground = conf('UI.blurBackground', false) == true,
+        soundEnabled = conf('UI.soundEnabled', true) ~= false,
+        accent = type(accent) == 'string' and accent ~= '' and accent or nil,
+    }
+end
+
 function NUI.BuildLocale()
     local payload = {}
 
@@ -84,13 +97,9 @@ function NUI.BuildLocale()
         payload[entry[1]] = L(entry[1], entry[2])
     end
 
-    payload.ui = {
-        showTimer = conf('UI.showTimer', true) ~= false,
-        showMistakes = conf('UI.showMistakes', true) ~= false,
-        allowEscToCancel = conf('UI.allowEscToCancel', true) ~= false,
-        blurBackground = conf('UI.blurBackground', false) == true,
-        soundEnabled = conf('UI.soundEnabled', true) ~= false,
-    }
+    -- Kept nested for anything still reading it here; the interface prefers
+    -- the top-level `ui` field that NUI.Open sends alongside the locale.
+    payload.ui = NUI.BuildUi()
 
     return payload
 end
@@ -117,6 +126,7 @@ function NUI.Open(game, token, gameConfig, localeTable)
             token = token,
             config = gameConfig,
             locale = type(localeTable) == 'table' and localeTable or NUI.BuildLocale(),
+            ui = NUI.BuildUi(),
         },
     }
 

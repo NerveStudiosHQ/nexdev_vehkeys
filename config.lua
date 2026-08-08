@@ -284,5 +284,12 @@ Config = {
         allowEscToCancel = true,
         blurBackground   = false,
         soundEnabled     = true,
+
+        -- Accent colour for both minigames: the dial, the key prompts, the
+        -- timer bar. Hex ('#8B5CF6', '#0EA5E9') or an HSL triplet
+        -- ('258 90% 66%'). '#FAFAFA' is the stock near-white.
+        -- Text sitting on the accent flips between black and white on its own,
+        -- so a dark colour stays readable. Red is reserved for failure.
+        accentColor      = '#FAFAFA',
     },
 }

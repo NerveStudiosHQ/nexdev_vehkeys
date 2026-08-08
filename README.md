@@ -86,6 +86,18 @@ vehicles something else has locked — set `'locked'` if you want it on every th
 `Config.Keys.notifyWithoutKeys` controls the "you don't have keys" warning. It fires when the
 player tries to drive off, not when they sit down; set it to `false` to silence it entirely.
 
+### Accent colour
+
+`Config.UI.accentColor` recolours both minigames — the dial, the key prompts, the timer bar:
+
+```lua
+accentColor = '#8B5CF6',   -- hex, or an HSL triplet like '258 90% 66%'
+```
+
+`'#FAFAFA'` is the stock near-white. Text sitting on the accent flips between black and white
+automatically, so a dark colour stays readable. Red stays reserved for failure, and an
+unparseable value falls back to the default rather than breaking the theme.
+
 Worth reviewing before launch:
 
 - `Config.Keys` — who gets keys automatically, and whether hotwiring grants one
