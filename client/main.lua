@@ -453,9 +453,51 @@ local function findLockTarget()
     return best
 end
 
+--- The fob press itself: hand animation plus the keys prop. On foot only —
+--- nobody waves a fob about from the driver seat.
+local function playFobAnimation()
+    if cache.vehicle then return end
+
+    local anim = conf('Interaction.lockAnimation', nil)
+    if type(anim) ~= 'table' then return end
+    if type(Effects) ~= 'table' or type(Effects.PlayAnim) ~= 'function' then return end
+
+    local dict = type(anim.dict) == 'string' and anim.dict or nil
+    local clip = type(anim.clip) == 'string' and anim.clip or nil
+    if not dict or not clip then return end
+
+    CreateThread(function()
+        if not Effects.PlayAnim(dict, clip, anim.flag or 48, -1) then return end
+
+        local prop = anim.prop
+        if type(prop) == 'table' and prop.model then
+            Effects.AttachProp(prop.model, prop.bone, prop.pos, prop.rot)
+        end
+
+        Wait(tonumber(anim.durationMs) or 900)
+
+        -- If a minigame started meanwhile it now owns the ped's animation and
+        -- props. Effects.DetachProp clears *all* props, so bail and let the
+        -- minigame's own teardown sweep up the key prop with its own.
+        if busy then return end
+
+        Effects.StopAnim()
+        Effects.DetachProp()
+    end)
+end
+
 local function lockFeedback(vehicle, locked)
     if not settings.lockFeedback then return end
-    if not DoesEntityExist(vehicle) then return end
+    if not vehicle or not DoesEntityExist(vehicle) then return end
+
+    -- The chirp, positioned on the car so it fades with distance.
+    if type(Effects) == 'table' and type(Effects.SoundFromEntity) == 'function' then
+        Effects.SoundFromEntity(
+            vehicle,
+            conf('Interaction.lockSound', 'Remote_Control_Fob'),
+            conf('Interaction.lockSoundSet', 'PI_Menu_Sounds')
+        )
+    end
 
     CreateThread(function()
         -- Two flashes to lock, one to unlock, the way a fob reads.
@@ -467,16 +509,15 @@ local function lockFeedback(vehicle, locked)
             if i < flashes then Wait(120) end
         end
     end)
-
-    if locked then
-        StartVehicleHorn(vehicle, 90, joaat('HELDDOWN'), false)
-    end
 end
 
 local lockBusy = false
 
 local function toggleLock()
     if lockBusy then return end
+
+    -- A minigame owns the ped's animation and props; do not stomp on it.
+    if busy then return end
     if type(NUI) == 'table' and NUI.IsOpen and NUI.IsOpen() then return end
 
     local vehicle = findLockTarget()
@@ -497,6 +538,11 @@ local function toggleLock()
     end
 
     lockBusy = true
+
+    -- Fired before the round trip so the press feels immediate. If the server
+    -- refuses, the player pressed the fob and nothing happened — which reads
+    -- correctly anyway.
+    if settings.lockFeedback then playFobAnimation() end
 
     local ok, result = pcall(lib.callback.await, 'nexdev_vehkeys:sv:setLock', false, netId, nil)
 

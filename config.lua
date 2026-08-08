@@ -57,7 +57,26 @@ Config = {
         -- key fob, or from the driver seat. false disables the bind entirely.
         lockKey                = 'L',
         lockDistance           = 8.0,             -- fob range, metres
-        lockFeedback           = true,            -- indicator flash + horn chirp
+        lockFeedback           = true,            -- indicators, chirp and fob animation
+
+        -- Beep that plays on the vehicle. Any GTA sound name / sound set.
+        lockSound              = 'Remote_Control_Fob',
+        lockSoundSet           = 'PI_Menu_Sounds',
+
+        -- Key fob press, played on foot only — you would not wave a fob about
+        -- while sat in the driver seat. Set to false to skip the animation.
+        lockAnimation = {
+            dict       = 'anim@mp_player_intmenu@key_fob@',
+            clip       = 'fob_click',
+            flag       = 48,          -- upper body, so the player can keep walking
+            durationMs = 900,
+            prop = {
+                model = 'prop_car_keys_01',
+                bone  = 57005,        -- right hand grip
+                pos   = vec3(0.09, 0.03, -0.02),
+                rot   = vec3(-78.0, 13.0, 28.0),
+            },
+        },
 
         maxDistance            = 2.0,             -- metres to the vehicle
         requireLineOfSight     = true,

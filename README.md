@@ -89,13 +89,21 @@ player tries to drive off, not when they sit down; set it to `false` to silence 
 ### Locking and unlocking
 
 `L` locks or unlocks a vehicle you hold keys for — from the driver seat, or from outside like a
-key fob. The indicators flash (twice to lock, once to unlock) and the horn chirps on locking.
+key fob. The player performs the fob-press animation holding a set of car keys, the vehicle beeps,
+and the indicators flash: twice to lock, once to unlock.
 
 ```lua
 Config.Interaction.lockKey      = 'L',    -- false disables the bind
 Config.Interaction.lockDistance = 8.0,    -- fob range, metres
-Config.Interaction.lockFeedback = true,   -- indicator flash + horn chirp
+Config.Interaction.lockFeedback = true,   -- animation, beep and indicators
+Config.Interaction.lockSound    = 'Remote_Control_Fob',
+Config.Interaction.lockSoundSet = 'PI_Menu_Sounds',
+Config.Interaction.lockAnimation = { dict = ..., clip = ..., prop = { ... } },
 ```
+
+The beep is positional, played on the vehicle, so it fades with distance. The animation only plays
+on foot — nobody waves a fob about from the driver seat — and `lockAnimation.prop` carries the
+usual dict / clip / bone / offset fields if you want to swap the prop or nudge how it sits.
 
 It picks the nearest vehicle **you have keys for**, not simply the nearest vehicle, so a stranger's
 car parked closer will not swallow the press. Every check is repeated server-side — key ownership,

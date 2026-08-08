@@ -185,6 +185,14 @@ function Effects.Sound(name, set)
     PlaySoundFrontend(-1, name, set or 'HUD_FRONTEND_DEFAULT_SOUNDSET', true)
 end
 
+--- Plays a sound positioned on an entity rather than in the HUD, so it falls
+--- off with distance the way a car lock chirp should.
+function Effects.SoundFromEntity(entity, name, set)
+    if type(name) ~= 'string' then return end
+    if not entity or entity == 0 or not DoesEntityExist(entity) then return end
+    PlaySoundFromEntity(-1, name, entity, set or 'PI_Menu_Sounds', false, 0)
+end
+
 local FLASH_PRESETS = {
     success = { fx = 'SuccessNeutral',        duration = 900 },
     fail    = { fx = 'MinigameTransitionOut', duration = 700, whiteout = true },
