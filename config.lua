@@ -1,10 +1,4 @@
---[[ nexdev_vehkeys — configuration
-     This is the only file you need to edit. Valid values are noted inline.
-     Difficulty is resolved most-specific-first: difficultyByModel > difficultyByClass > defaultPreset.
-]]
-
 Config = {
-
     -- ── General ──────────────────────────────────────────────────────────────
     Debug          = false,     -- verbose console output
     Framework      = 'auto',    -- auto | ox | qbx | qb | esx | standalone
