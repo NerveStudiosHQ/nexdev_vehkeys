@@ -22,6 +22,7 @@ local SetVehicleEngineOn = SetVehicleEngineOn
 local SetVehicleUndriveable = SetVehicleUndriveable
 local SetVehicleNeedsToBeHotwired = SetVehicleNeedsToBeHotwired
 local DisableControlAction = DisableControlAction
+local IsDisabledControlJustPressed = IsDisabledControlJustPressed
 local SetVehicleDoorsLocked = SetVehicleDoorsLocked
 local GetVehicleClass = GetVehicleClass
 local NetworkDoesNetworkIdExist = NetworkDoesNetworkIdExist
@@ -53,6 +54,7 @@ local function resolveSettings()
 
     settings.requireKey = conf('Keys.requireKeyToStartEngine', true) ~= false
     settings.undriveable = conf('Keys.setUndriveableWithoutKeys', false) == true
+    settings.notifyWithoutKeys = conf('Keys.notifyWithoutKeys', true) ~= false
 
     settings.killsEngineOnExit = conf('Hotwire.killsEngineOnExit', false) == true
 
@@ -226,7 +228,6 @@ local function startGate()
             SetVehicleNeedsToBeHotwired(vehicle, false)
 
             if settings.undriveable then SetVehicleUndriveable(vehicle, true) end
-            notifyOnce(L('no_keys', 'You do not have keys for this vehicle.'), 'error')
         end
 
         --[[
@@ -253,10 +254,15 @@ local function startGate()
             DisableControlAction(0, INPUT_VEH_ACCELERATE, true)
             SetVehicleNeedsToBeHotwired(current, false)
 
-            if GetIsVehicleEngineRunning(current) then
-
-                SetVehicleEngineOn(current, false, true, true)
+            -- Only speak up when they actually try to pull away. Saying it the
+            -- moment someone sits down is noise: of course they have no keys,
+            -- that is the whole reason they are about to hotwire it.
+            if settings.notifyWithoutKeys and IsDisabledControlJustPressed(0, INPUT_VEH_ACCELERATE) then
                 notifyOnce(L('no_keys', 'You do not have keys for this vehicle.'), 'error')
+            end
+
+            if GetIsVehicleEngineRunning(current) then
+                SetVehicleEngineOn(current, false, true, true)
             end
 
             Wait(0)

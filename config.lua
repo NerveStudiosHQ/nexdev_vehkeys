@@ -23,6 +23,10 @@ Config = {
         hotwireKeyDurationMs      = 0,      -- 0 = until the engine is switched off
         lockpickGrantsKeys        = false,  -- lockpicking only unlocks doors
 
+        -- Warn about missing keys only when the player tries to drive off, not
+        -- the moment they sit down. false silences it completely.
+        notifyWithoutKeys         = true,
+
         -- How a vehicle is locked the first time this resource sees it:
         --   'unlocked' = doors open, so a thief just gets in and hotwires
         --   'locked'   = force locked, so a lockpick is always needed first

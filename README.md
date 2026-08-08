@@ -83,6 +83,9 @@ It is applied once per vehicle and never to one somebody already holds a key for
 cars keep whatever state their owner set. On `'unlocked'` the lockpick minigame only comes up for
 vehicles something else has locked — set `'locked'` if you want it on every theft.
 
+`Config.Keys.notifyWithoutKeys` controls the "you don't have keys" warning. It fires when the
+player tries to drive off, not when they sit down; set it to `false` to silence it entirely.
+
 Worth reviewing before launch:
 
 - `Config.Keys` — who gets keys automatically, and whether hotwiring grants one
