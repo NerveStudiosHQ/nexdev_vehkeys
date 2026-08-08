@@ -86,6 +86,22 @@ vehicles something else has locked — set `'locked'` if you want it on every th
 `Config.Keys.notifyWithoutKeys` controls the "you don't have keys" warning. It fires when the
 player tries to drive off, not when they sit down; set it to `false` to silence it entirely.
 
+### Locking and unlocking
+
+`L` locks or unlocks a vehicle you hold keys for — from the driver seat, or from outside like a
+key fob. The indicators flash (twice to lock, once to unlock) and the horn chirps on locking.
+
+```lua
+Config.Interaction.lockKey      = 'L',    -- false disables the bind
+Config.Interaction.lockDistance = 8.0,    -- fob range, metres
+Config.Interaction.lockFeedback = true,   -- indicator flash + horn chirp
+```
+
+It picks the nearest vehicle **you have keys for**, not simply the nearest vehicle, so a stranger's
+car parked closer will not swallow the press. Every check is repeated server-side — key ownership,
+range and entity validity — and the resulting state is published to all clients, so a player
+cannot unlock a car they have no claim to.
+
 ### Accent colour
 
 `Config.UI.accentColor` recolours both minigames — the dial, the key prompts, the timer bar:

@@ -1090,6 +1090,63 @@ lib.callback.register('nexdev_vehkeys:sv:hasKey', function(source, plate)
     return Keys.Has(source, plate) == true
 end)
 
+--[[
+    Lock / unlock a vehicle the player holds keys for. The client only asks;
+    every check that matters happens here, and the resulting state goes out on
+    the nexLocked bag so every client applies the same door state.
+]]
+lib.callback.register('nexdev_vehkeys:sv:setLock', function(source, netId, wanted)
+    local src = source
+
+    if not Security.consumeRate(src, 'haskey') then
+        return { ok = false, reason = 'too_many_attempts' }
+    end
+
+    local id = tonumber(netId)
+    if not id or id ~= math.floor(id) or id <= 0 then
+        Security.flag(src, 'bad_argument', { arg = 'netId' })
+        return { ok = false, reason = 'invalid_request' }
+    end
+
+    if wanted ~= nil and type(wanted) ~= 'boolean' then
+        Security.flag(src, 'bad_argument', { arg = 'wanted' })
+        return { ok = false, reason = 'invalid_request' }
+    end
+
+    local vehicle = Security.resolveVehicle(id)
+    if not vehicle then
+        return { ok = false, reason = 'no_vehicle_nearby' }
+    end
+
+    local reach = tonumber(Config.Interaction and Config.Interaction.lockDistance) or 8.0
+    local inRange, distance = Security.withinDistance(src, vehicle, reach + 2.0)
+    if not inRange then
+        return { ok = false, reason = 'too_far', distance = distance }
+    end
+
+    local plate = Keys.IndexVehicle(vehicle)
+    if not plate then
+        return { ok = false, reason = 'no_vehicle_nearby' }
+    end
+
+    Keys.EnsureLoaded(src)
+    if not Keys.Has(src, plate, vehicle) then
+        return { ok = false, reason = 'no_keys' }
+    end
+
+    -- No explicit target means toggle whatever it is now.
+    local locked = wanted
+    if locked == nil then
+        local current = readLocked(vehicle)
+        locked = not (current == true)
+    end
+
+    setLocked(vehicle, locked)
+    Logs.event('lockToggle', src, { plate = plate, locked = locked })
+
+    return { ok = true, locked = locked, plate = plate }
+end)
+
 exports('HasKey', function(src, plate)
     if type(src) ~= 'number' or type(plate) ~= 'string' then return false end
     return Keys.Has(src, plate)

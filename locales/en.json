@@ -49,6 +49,9 @@
 
   "keybind_interact": "Interact with a vehicle lock / ignition",
   "keybind_interact_alt": "Interact with a vehicle lock / ignition (alternate)",
+  "keybind_lock": "Lock or unlock your vehicle",
+  "vehicle_locked": "Vehicle locked.",
+  "vehicle_unlocked": "Vehicle unlocked.",
   "target_lockpick": "Lockpick door",
   "target_hotwire": "Hotwire ignition",
 

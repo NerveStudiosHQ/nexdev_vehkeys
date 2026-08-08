@@ -85,6 +85,11 @@ local function resolveSettings()
     settings = {
         key = type(interaction.key) == 'string' and interaction.key ~= '' and interaction.key or 'E',
         openKey = type(interaction.openKey) == 'string' and interaction.openKey ~= '' and interaction.openKey or nil,
+
+        lockKey = type(interaction.lockKey) == 'string' and interaction.lockKey ~= '' and interaction.lockKey or nil,
+        lockDistance = tonumber(interaction.lockDistance) or 8.0,
+        lockFeedback = interaction.lockFeedback ~= false,
+
         maxDistance = tonumber(interaction.maxDistance) or 2.5,
         requireLineOfSight = interaction.requireLineOfSight == true,
 
@@ -106,6 +111,10 @@ local function resolveSettings()
 
     if settings.maxDistance <= 0 or settings.maxDistance > 15.0 then
         settings.maxDistance = 2.5
+    end
+
+    if settings.lockDistance <= 0 or settings.lockDistance > 30.0 then
+        settings.lockDistance = 8.0
     end
 end
 
@@ -412,6 +421,103 @@ end
 
 VehKeys.Interact = interact
 
+--[[
+    Lock / unlock, bound to Config.Interaction.lockKey.
+
+    Picks the vehicle you are sitting in, otherwise the nearest one within fob
+    range that you actually hold keys for — not simply the nearest vehicle,
+    which would fail every time a stranger's car happened to be closer.
+]]
+local function findLockTarget()
+    local ped = cache.ped
+    if not ped or ped == 0 then return nil end
+
+    local current = cache.vehicle
+    if current and current ~= 0 and DoesEntityExist(current) then return current end
+
+    local coords = GetEntityCoords(ped)
+    local best, bestDistance
+
+    for _, vehicle in ipairs(GetGamePool('CVehicle')) do
+        if DoesEntityExist(vehicle) then
+            local distance = #(coords - GetEntityCoords(vehicle))
+            if distance <= settings.lockDistance
+                and (not bestDistance or distance < bestDistance)
+                and hasKey(vehicle)
+            then
+                best, bestDistance = vehicle, distance
+            end
+        end
+    end
+
+    return best
+end
+
+local function lockFeedback(vehicle, locked)
+    if not settings.lockFeedback then return end
+    if not DoesEntityExist(vehicle) then return end
+
+    CreateThread(function()
+        -- Two flashes to lock, one to unlock, the way a fob reads.
+        local flashes = locked and 2 or 1
+        for i = 1, flashes do
+            SetVehicleLights(vehicle, 2)
+            Wait(140)
+            SetVehicleLights(vehicle, 0)
+            if i < flashes then Wait(120) end
+        end
+    end)
+
+    if locked then
+        StartVehicleHorn(vehicle, 90, joaat('HELDDOWN'), false)
+    end
+end
+
+local lockBusy = false
+
+local function toggleLock()
+    if lockBusy then return end
+    if type(NUI) == 'table' and NUI.IsOpen and NUI.IsOpen() then return end
+
+    local vehicle = findLockTarget()
+    if not vehicle then
+        notify(L('no_vehicle_nearby', 'No vehicle nearby.'), 'error')
+        return
+    end
+
+    if not hasKey(vehicle) then
+        notify(L('no_keys', "You don't have keys for this vehicle."), 'error')
+        return
+    end
+
+    local netId = VehToNet(vehicle)
+    if not netId or netId == 0 then
+        notify(L('no_vehicle_nearby', 'No vehicle nearby.'), 'error')
+        return
+    end
+
+    lockBusy = true
+
+    local ok, result = pcall(lib.callback.await, 'nexdev_vehkeys:sv:setLock', false, netId, nil)
+
+    lockBusy = false
+
+    if not ok or type(result) ~= 'table' or result.ok ~= true then
+        local reason = type(result) == 'table' and result.reason or 'generic_error'
+        notify(L(reason, 'Something went wrong.'), 'error')
+        return
+    end
+
+    lockFeedback(vehicle, result.locked == true)
+
+    notify(
+        result.locked and L('vehicle_locked', 'Vehicle locked.') or L('vehicle_unlocked', 'Vehicle unlocked.'),
+        'success'
+    )
+end
+
+VehKeys.ToggleLock = toggleLock
+
 local function registerKeybinds()
     keybinds[#keybinds + 1] = lib.addKeybind({
         name = 'nexdev_vehkeys_interact',
@@ -429,6 +535,17 @@ local function registerKeybinds()
             defaultKey = settings.openKey,
             onPressed = function()
                 interact()
+            end,
+        })
+    end
+
+    if settings.lockKey then
+        keybinds[#keybinds + 1] = lib.addKeybind({
+            name = 'nexdev_vehkeys_lock',
+            description = L('keybind_lock', 'Lock or unlock your vehicle'),
+            defaultKey = settings.lockKey,
+            onPressed = function()
+                toggleLock()
             end,
         })
     end

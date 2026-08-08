@@ -52,6 +52,13 @@ Config = {
     Interaction = {
         key                    = 'E',             -- lockpick prompt
         openKey                = 'H',             -- hotwire prompt (in the driver seat)
+
+        -- Lock / unlock a vehicle you hold keys for. Works from outside like a
+        -- key fob, or from the driver seat. false disables the bind entirely.
+        lockKey                = 'L',
+        lockDistance           = 8.0,             -- fob range, metres
+        lockFeedback           = true,            -- indicator flash + horn chirp
+
         maxDistance            = 2.0,             -- metres to the vehicle
         requireLineOfSight     = true,
         allowFromInsideVehicle = false,           -- lockpick while sitting in another vehicle
@@ -290,6 +297,6 @@ Config = {
         -- ('258 90% 66%'). '#FAFAFA' is the stock near-white.
         -- Text sitting on the accent flips between black and white on its own,
         -- so a dark colour stays readable. Red is reserved for failure.
-        accentColor      = '#FAFAFA',
+        accentColor      = '#0EA5E9',
     },
 }
