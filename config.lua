@@ -18,10 +18,18 @@ Config = {
         autoKeysForJobVehicles    = true,   -- keys for the job vehicles listed below
         requireKeyToStartEngine   = true,   -- no key = engine stays off
         setUndriveableWithoutKeys = false,  -- also lock steering, not just the engine
-        keysPersistAcrossSessions = false,  -- keep granted keys after relog
+        keysPersistAcrossSessions = true,   -- keep granted keys across relogs and script restarts
         hotwireGrantsKeys         = true,   -- winning a hotwire grants a key
-        hotwireKeyDurationMs      = 0,      -- 0 = until the engine is switched off
+        hotwireKeyDurationMs      = 0,      -- 0 = no timer; see persistHotwireKeys
         lockpickGrantsKeys        = false,  -- lockpicking only unlocks doors
+
+        -- Keep a hotwired car's key for good: it survives walking away, a
+        -- relog and a script restart. Needs keysPersistAcrossSessions above
+        -- and a working database.
+        -- false restores the old behaviour, where the key lasts only while you
+        -- stay with the car and is dropped once you wander off.
+        -- Ignored when hotwireKeyDurationMs is set, since a timed key expires.
+        persistHotwireKeys        = true,
 
         -- Warn about missing keys only when the player tries to drive off, not
         -- the moment they sit down. false silences it completely.

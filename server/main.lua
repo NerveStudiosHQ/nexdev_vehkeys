@@ -1024,9 +1024,16 @@ local function finishAttemptImpl(src, token, success, stats)
                 duration = tonumber(Config.Keys.hotwireKeyDurationMs) or 0
             end
 
+            -- A key meant to survive a restart cannot be temporary: the
+            -- abandon sweeper revokes those the moment the thief walks away,
+            -- long before anything reaches the database.
+            local keepsKey = duration <= 0
+                and Config.Keys
+                and Config.Keys.persistHotwireKeys == true
+
             Keys.Grant(src, record.plate, {
                 origin = 'hotwire',
-                temporary = true,
+                temporary = not keepsKey,
                 durationMs = duration > 0 and duration or 0,
             })
         end

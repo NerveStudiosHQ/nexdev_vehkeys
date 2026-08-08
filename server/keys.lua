@@ -87,7 +87,20 @@ end
 local PERSISTABLE = { lockpick = true, admin = true, hotwire = false, owned = false, job = false }
 
 local function shouldPersist(record)
-    if not record or record.temporary then return false end
+    if not record then return false end
+
+    --[[
+        Hotwired keys are temporary by default — the sweeper drops them once
+        the thief wanders off, so they never reach the database and vanish on a
+        restart. With persistHotwireKeys on they are granted permanently
+        instead and stored like any other. A timed key still never persists;
+        it is meant to expire.
+    ]]
+    if record.origin == 'hotwire' then
+        return keysCfg().persistHotwireKeys == true and record.expiresAt == nil
+    end
+
+    if record.temporary then return false end
     return PERSISTABLE[record.origin] == true
 end
 

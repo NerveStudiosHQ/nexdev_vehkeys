@@ -86,6 +86,24 @@ vehicles something else has locked — set `'locked'` if you want it on every th
 `Config.Keys.notifyWithoutKeys` controls the "you don't have keys" warning. It fires when the
 player tries to drive off, not when they sit down; set it to `false` to silence it entirely.
 
+### Do stolen keys stick?
+
+A hotwired car's key is kept for good by default — it survives walking away, a relog and a script
+restart:
+
+```lua
+Config.Keys.keysPersistAcrossSessions = true,   -- required for any persistence
+Config.Keys.persistHotwireKeys        = true,
+```
+
+Keys are stored in `nexdev_vehkeys_keys`, created automatically on first start, so this needs
+`Config.Database.enabled` and a running `oxmysql`. Without a database the key still lasts the
+session but is gone on restart.
+
+Set `persistHotwireKeys = false` for the stricter behaviour: the key lasts only while the thief
+stays with the car and is dropped once they wander off. Setting `hotwireKeyDurationMs` above zero
+puts the key on a timer, which never persists — a key meant to expire should not come back.
+
 ### Locking and unlocking
 
 `L` locks or unlocks a vehicle you hold keys for — from the driver seat, or from outside like a
