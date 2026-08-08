@@ -83,8 +83,10 @@ It is applied once per vehicle and never to one somebody already holds a key for
 cars keep whatever state their owner set. On `'unlocked'` the lockpick minigame only comes up for
 vehicles something else has locked — set `'locked'` if you want it on every theft.
 
-`Config.Keys.notifyWithoutKeys` controls the "you don't have keys" warning. It fires when the
-player tries to drive off, not when they sit down; set it to `false` to silence it entirely.
+`Config.Keys.notifyWithoutKeys` is **off** by default — sitting in a car you have no keys for is
+self-evident, and the engine refusing to turn over already says it. Set it to `true` to bring the
+warning back, in which case it fires when the player tries to pull away rather than the moment
+they sit down.
 
 ### Do stolen keys stick?
 

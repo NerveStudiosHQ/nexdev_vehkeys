@@ -25,9 +25,11 @@ Config = {
         -- Ignored when hotwireKeyDurationMs is set, since a timed key expires.
         persistHotwireKeys        = true,
 
-        -- Warn about missing keys only when the player tries to drive off, not
-        -- the moment they sit down. false silences it completely.
-        notifyWithoutKeys         = true,
+        -- Off: sitting in a car you have no keys for is self-evident, and the
+        -- engine refusing to turn over already says it. true brings the
+        -- warning back, fired when the player tries to pull away rather than
+        -- the moment they sit down.
+        notifyWithoutKeys         = false,
 
         -- How a vehicle is locked the first time this resource sees it:
         --   'unlocked' = doors open, so a thief just gets in and hotwires

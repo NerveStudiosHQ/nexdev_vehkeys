@@ -54,7 +54,7 @@ local function resolveSettings()
 
     settings.requireKey = conf('Keys.requireKeyToStartEngine', true) ~= false
     settings.undriveable = conf('Keys.setUndriveableWithoutKeys', false) == true
-    settings.notifyWithoutKeys = conf('Keys.notifyWithoutKeys', true) ~= false
+    settings.notifyWithoutKeys = conf('Keys.notifyWithoutKeys', false) == true
 
     settings.killsEngineOnExit = conf('Hotwire.killsEngineOnExit', false) == true
 
