@@ -143,6 +143,41 @@ local function readHotwired(entity)
     return netId ~= nil and hotwireState[netId] == true
 end
 
+local function initialLockMode()
+    local cfg = Config and Config.Keys
+    local mode = type(cfg) == 'table' and cfg.initialLockState or nil
+    if mode == 'locked' or mode == 'game' then return mode end
+    return 'unlocked'
+end
+
+--- Puts a newly seen vehicle into the configured starting lock state, so a
+--- thief is not forced through a lockpick before every hotwire.
+--- Runs once per vehicle: lockState already holding an entry means this
+--- resource has published for it, and whatever set that value wins.
+local function applyInitialLock(vehicle)
+    local mode = initialLockMode()
+    if mode == 'game' then return false end
+    if type(vehicle) ~= 'number' or not DoesEntityExist(vehicle) then return false end
+
+    local netId = netIdOf(vehicle)
+    if not netId or lockState[netId] ~= nil then return false end
+
+    -- Someone's own car. Leave it exactly as its owner left it.
+    local plate = Keys.PlateOf(vehicle)
+    if plate and Keys.AnyoneHas(plate) then return false end
+
+    -- Most ambient vehicles already sit in the state we want. Skipping those
+    -- keeps this from publishing a state bag for every car in the world.
+    local want = mode == 'locked'
+    local okNative, status = pcall(GetVehicleDoorLockStatus, vehicle)
+    if okNative and type(status) == 'number' and isLockedStatus(status) == want then
+        return false
+    end
+
+    setLocked(vehicle, want)
+    return true
+end
+
 local function entityOwner(entity)
     local ok, owner = pcall(NetworkGetEntityOwner, entity)
     if not ok or type(owner) ~= 'number' or owner <= 0 then return nil end
@@ -1182,6 +1217,22 @@ CreateThread(function()
     pcall(function() lib.versionCheck('NexDev/nexdev_vehkeys') end)
 end)
 
+--[[
+    Vehicles that spawn after start. The delay matches server/keys.lua's own
+    indexing wait: the plate is not readable the instant the entity appears,
+    and applyInitialLock needs it to tell an owned car from a stray one.
+]]
+AddEventHandler('entityCreated', function(entity)
+    if initialLockMode() == 'game' then return end
+
+    local okType, entType = pcall(GetEntityType, entity)
+    if not okType or entType ~= 2 then return end
+
+    SetTimeout(600, function()
+        if DoesEntityExist(entity) then applyInitialLock(entity) end
+    end)
+end)
+
 AddEventHandler('onResourceStart', function(resource)
     if resource ~= RESOURCE_NAME then return end
 
@@ -1203,7 +1254,9 @@ AddEventHandler('onResourceStart', function(resource)
             if DoesEntityExist(vehicle) then
                 if Keys.IndexVehicle(vehicle) then indexed = indexed + 1 end
 
-                if readLocked(vehicle) ~= nil then
+                if applyInitialLock(vehicle) then
+                    marked = marked + 1
+                elseif readLocked(vehicle) ~= nil then
                     local okNative, status = pcall(GetVehicleDoorLockStatus, vehicle)
                     if okNative and type(status) == 'number' then
                         setLocked(vehicle, isLockedStatus(status))

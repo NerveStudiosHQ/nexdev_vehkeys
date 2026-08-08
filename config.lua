@@ -23,6 +23,14 @@ Config = {
         hotwireKeyDurationMs      = 0,      -- 0 = until the engine is switched off
         lockpickGrantsKeys        = false,  -- lockpicking only unlocks doors
 
+        -- How a vehicle is locked the first time this resource sees it:
+        --   'unlocked' = doors open, so a thief just gets in and hotwires
+        --   'locked'   = force locked, so a lockpick is always needed first
+        --   'game'     = leave GTA alone (most parked vehicles end up locked)
+        -- Applied once per vehicle, and never to one someone already holds a
+        -- key for, so player-owned cars keep whatever state their owner set.
+        initialLockState          = 'unlocked',
+
         -- Model list is required: a job key is granted only for these models.
         jobVehicleGroups = {
             police    = { minGrade = 0, models = { 'police', 'police2', 'police3', 'police4', 'policeb', 'fbi', 'fbi2', 'riot' } },

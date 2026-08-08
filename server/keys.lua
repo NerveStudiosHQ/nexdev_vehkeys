@@ -423,6 +423,21 @@ function Keys.Sync(src)
     TriggerClientEvent('nexdev_vehkeys:cl:syncKeys', src, Keys.List(src))
 end
 
+--- True while any connected player holds a live key for this plate.
+--- Used to leave owned vehicles out of the initial lock policy.
+function Keys.AnyoneHas(plate)
+    local key = normalise(plate)
+    if not key then return false end
+
+    local now = GetGameTimer()
+    for _, held in pairs(playerKeys) do
+        local record = held[key]
+        if record and not (record.expiresAt and now >= record.expiresAt) then return true end
+    end
+
+    return false
+end
+
 function Keys.Has(src, plate, entity)
     if type(src) ~= 'number' or src <= 0 then return false end
 

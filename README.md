@@ -65,8 +65,23 @@ Everything lives in `config.lua`. Difficulty resolves **most specific first**:
 difficultyByModel  →  difficultyByClass  →  defaultPreset
 ```
 
-Four presets per minigame (`easy` / `medium` / `hard` / `extreme`) control pin count, grid size,
+Four presets per minigame (`easy` / `medium` / `hard` / `extreme`) control pin count, key count,
 time limit, mistakes allowed and speed. Tune the presets once and every vehicle class follows.
+
+### Do vehicles start locked?
+
+`Config.Keys.initialLockState` decides what a vehicle looks like the first time this resource
+sees it:
+
+| Value | Behaviour |
+|---|---|
+| `'unlocked'` *(default)* | Doors open — get in and hotwire, no lockpick needed |
+| `'locked'` | Force locked — a lockpick is always needed first |
+| `'game'` | Leave GTA alone, which leaves most parked vehicles locked |
+
+It is applied once per vehicle and never to one somebody already holds a key for, so player-owned
+cars keep whatever state their owner set. On `'unlocked'` the lockpick minigame only comes up for
+vehicles something else has locked — set `'locked'` if you want it on every theft.
 
 Worth reviewing before launch:
 
